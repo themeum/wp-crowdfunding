@@ -329,8 +329,52 @@
 body.wpcf-migration-modal-open {
     overflow: hidden;
 }
+/* Modal views: choose the mode, then the migration progress */
+.wpcf-migration-modal-view,
+.wpcf-gf-migration-modal {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.wpcf-migration-modal-view[hidden],
+.wpcf-gf-migration-modal[hidden] {
+    display: none;
+}
+.wpcf-migration-modal-dialog.is-progress {
+    max-width: 720px;
+}
+.wpcf-gf-migration.wpcf-gf-migration-modal {
+    max-width: none;
+    margin: 0;
+    gap: 12px;
+}
+.wpcf-gf-migration-modal h3 {
+    margin: 4px 0 0;
+    font-size: 14px;
+}
+.wpcf-gf-migration-modal .notice.inline,
+.wpcf-gf-migration-modal .wpcf-gf-checks,
+.wpcf-gf-migration-modal .wpcf-gf-status,
+.wpcf-gf-migration-modal .wpcf-gf-actions,
+.wpcf-gf-migration-modal .wpcf-gf-next p {
+    margin: 0;
+}
+.wpcf-gf-migration-modal .wpcf-gf-actions:not(:has(button:not([hidden]))) {
+    display: none;
+}
+.wpcf-gf-migration-modal .wpcf-gf-next {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 8px;
+    background: #F2F8F4;
+}
+.wpcf-gf-migration-modal .wpcf-gf-next .button {
+    margin-right: 6px;
+}
 
-/* Growfund Migration settings tab */
+/* Migration progress (modal) and removal (settings tab) */
 .wpcf-gf-migration {
     max-width: 960px;
     margin-top: 16px;

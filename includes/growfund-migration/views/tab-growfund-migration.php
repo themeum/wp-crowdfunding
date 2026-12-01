@@ -1,6 +1,9 @@
 <?php
 /**
- * Settings tab: Growfund Migration.
+ * Settings tab: Erase Data.
+ *
+ * Holds only the removal of the original WP Crowdfunding data; the migration
+ * itself runs in the modal opened from the "Migrate to Growfund" admin notice.
  *
  * Rendered inside the settings page <form>, so it contains no form of its own;
  * every action is a type="button" handled by assets/js/growfund-migration.js.
@@ -10,108 +13,23 @@
 
 defined( 'ABSPATH' ) || exit;
 
-use WPCF\Growfund_Migration\Growfund;
 use WPCF\Growfund_Migration\Migration;
 use WPCF\Growfund_Migration\Removal;
-
-$wpcf_gf_migration = new Migration();
-$wpcf_gf_status    = $wpcf_gf_migration->status();
-$wpcf_gf_notice    = isset( $_GET['wpcf_gf_notice'] ) ? sanitize_key( wp_unslash( $_GET['wpcf_gf_notice'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display only.
-$wpcf_gf_notices   = array(
-	'install_failed'  => __( 'Growfund could not be installed automatically. Install it from Plugins → Add New, then come back here.', 'wp-crowdfunding' ),
-	'activate_failed' => __( 'Growfund could not be activated. Activate it from the Plugins page, then come back here.', 'wp-crowdfunding' ),
-);
-$wpcf_gf_success   = array(
-	'growfund_ready' => __( 'Growfund is installed and active. Choose the Growfund mode below and start the migration.', 'wp-crowdfunding' ),
-);
-
-$wpcf_gf_needs_gf   = ! Growfund::is_active();
 ?>
-<div id="wpcf-gf-migration" class="wpcf-gf-migration">
-
-	<?php if ( isset( $wpcf_gf_notices[ $wpcf_gf_notice ] ) ) : ?>
-		<div class="notice notice-error inline"><p><?php echo esc_html( $wpcf_gf_notices[ $wpcf_gf_notice ] ); ?></p></div>
-	<?php endif; ?>
-	<?php if ( isset( $wpcf_gf_success[ $wpcf_gf_notice ] ) && ! $wpcf_gf_needs_gf ) : ?>
-		<div class="notice notice-success inline"><p><?php echo esc_html( $wpcf_gf_success[ $wpcf_gf_notice ] ); ?></p></div>
-	<?php endif; ?>
+<div id="wpcf-gf-removal" class="wpcf-gf-migration">
 
 	<div class="wpcf-gf-feedback notice inline" role="status" aria-live="polite" hidden><p></p></div>
 
-	<!-- Section 1: migrate -->
-	<section class="wpcf-gf-card" aria-labelledby="wpcf-gf-migrate-title">
-		<h2 id="wpcf-gf-migrate-title"><?php esc_html_e( 'Migrate to Growfund', 'wp-crowdfunding' ); ?></h2>
-		<p class="description">
-			<?php esc_html_e( 'Copies your campaigns, rewards, updates, comments, contributions and bookmarks into Growfund. Nothing is changed or deleted in your WP Crowdfunding data, so you can review everything in Growfund first.', 'wp-crowdfunding' ); ?>
-		</p>
-
-		<h3><?php esc_html_e( 'Checks', 'wp-crowdfunding' ); ?></h3>
-		<ul class="wpcf-gf-checks" data-role="checks">
-			<?php foreach ( $wpcf_gf_status['checks'] as $wpcf_gf_check ) : ?>
-				<li class="wpcf-gf-check is-<?php echo esc_attr( $wpcf_gf_check['status'] ); ?>">
-					<strong><?php echo esc_html( $wpcf_gf_check['label'] ); ?>:</strong>
-					<?php echo esc_html( $wpcf_gf_check['message'] ); ?>
-				</li>
-			<?php endforeach; ?>
-		</ul>
-
-		<fieldset class="wpcf-gf-mode" data-role="mode">
-			<legend><strong><?php esc_html_e( 'Growfund mode', 'wp-crowdfunding' ); ?></strong></legend>
-			<label>
-				<input type="radio" name="wpcf_gf_mode" value="pledge" <?php checked( in_array( $wpcf_gf_status['mode'], array( '', 'pledge' ), true ) ); ?> <?php disabled( ! empty( $wpcf_gf_status['mode_locked'] ) ); ?> />
-				<?php esc_html_e( 'Reward-based (pledges with rewards)', 'wp-crowdfunding' ); ?>
-			</label>
-			<label>
-				<input type="radio" name="wpcf_gf_mode" value="donation" <?php checked( 'donation', $wpcf_gf_status['mode'] ); ?> <?php disabled( ! empty( $wpcf_gf_status['mode_locked'] ) ); ?> />
-				<?php esc_html_e( 'Donation-based', 'wp-crowdfunding' ); ?>
-			</label>
-			<p class="description" data-role="mode-locked" <?php echo empty( $wpcf_gf_status['mode_locked'] ) ? 'hidden' : ''; ?>>
-				<?php esc_html_e( 'The mode was chosen when the migration was first started and cannot be changed.', 'wp-crowdfunding' ); ?>
-			</p>
-			<p class="description wpcf-gf-warning" data-role="mode-warning" <?php echo empty( $wpcf_gf_status['mode_locked'] ) ? '' : 'hidden'; ?>>
-				<?php esc_html_e( 'Choose carefully: the mode can only be chosen once. Starting the migration overwrites Growfund\'s payment, general and mode settings with your WooCommerce store settings and the mode chosen here.', 'wp-crowdfunding' ); ?>
-			</p>
-		</fieldset>
-
-		<p class="wpcf-gf-status">
-			<?php esc_html_e( 'Status:', 'wp-crowdfunding' ); ?>
-			<strong data-role="status"></strong>
-		</p>
-
-		<div class="wpcf-gf-steps" data-role="steps"></div>
-
-		<p class="wpcf-gf-actions">
-			<button type="button" class="button button-primary" data-action="start"><?php esc_html_e( 'Start migration', 'wp-crowdfunding' ); ?></button>
-			<button type="button" class="button button-primary" data-action="resume" hidden><?php esc_html_e( 'Resume', 'wp-crowdfunding' ); ?></button>
-			<button type="button" class="button" data-action="pause" hidden><?php esc_html_e( 'Pause', 'wp-crowdfunding' ); ?></button>
-			<button type="button" class="button" data-action="retry" hidden><?php esc_html_e( 'Retry failed records', 'wp-crowdfunding' ); ?></button>
-		</p>
-
-		<div class="wpcf-gf-errors" data-role="errors" hidden>
-			<h3><?php esc_html_e( 'Problems', 'wp-crowdfunding' ); ?></h3>
-			<ul></ul>
-		</div>
-
-		<div class="wpcf-gf-verify" data-role="verification" hidden>
-			<h3><?php esc_html_e( 'Verify the result', 'wp-crowdfunding' ); ?></h3>
-			<table class="widefat striped">
-				<thead>
-					<tr>
-						<th scope="col"><?php esc_html_e( 'Data', 'wp-crowdfunding' ); ?></th>
-						<th scope="col"><?php esc_html_e( 'In WP Crowdfunding', 'wp-crowdfunding' ); ?></th>
-						<th scope="col"><?php esc_html_e( 'In Growfund', 'wp-crowdfunding' ); ?></th>
-						<th scope="col"><?php esc_html_e( 'Skipped', 'wp-crowdfunding' ); ?></th>
-					</tr>
-				</thead>
-				<tbody></tbody>
-			</table>
-			<p class="description">
-				<?php esc_html_e( 'Skipped records are ones that cannot be migrated: refunds, orders in other statuses such as drafts or trash, and records whose campaign no longer exists.', 'wp-crowdfunding' ); ?>
+	<?php if ( ! Migration::is_completed() ) : ?>
+		<div class="notice notice-info inline">
+			<p>
+				<?php esc_html_e( 'The migration to Growfund has not completed yet. Run it from the "Migrate to Growfund" notice on any other admin screen, for example the Dashboard.', 'wp-crowdfunding' ); ?>
+				<a href="<?php echo esc_url( admin_url( 'index.php' ) ); ?>"><?php esc_html_e( 'Go to the Dashboard', 'wp-crowdfunding' ); ?></a>
 			</p>
 		</div>
-	</section>
+	<?php endif; ?>
 
-	<!-- Section 2: remove the original data -->
+	<!-- Remove the original data -->
 	<section class="wpcf-gf-card wpcf-gf-danger" aria-labelledby="wpcf-gf-remove-title" data-role="removal">
 		<h2 id="wpcf-gf-remove-title"><?php esc_html_e( 'Remove WP Crowdfunding data', 'wp-crowdfunding' ); ?></h2>
 		<p class="description">

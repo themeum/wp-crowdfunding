@@ -1,6 +1,6 @@
 <?php
 /**
- * admin-ajax endpoints behind the Growfund Migration settings tab.
+ * admin-ajax endpoints behind the migration modal and the Growfund Migration settings tab.
  *
  * @package WPCF\Growfund_Migration
  */
@@ -17,6 +17,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration_Controller' ) ) {
 
 		public function __construct() {
 			$actions = array(
+				'wp_ajax_wpcf_gf_setup_growfund'         => 'setup_growfund',
 				'wp_ajax_wpcf_gf_migration_status'       => 'migration_status',
 				'wp_ajax_wpcf_gf_migration_start'        => 'migration_start',
 				'wp_ajax_wpcf_gf_migration_resume'       => 'migration_resume',
@@ -57,6 +58,36 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration_Controller' ) ) {
 		}
 
 		/* ---------- Migration ---------- */
+
+		/**
+		 * First request of the modal's "Start migration": records the consent and
+		 * installs / activates Growfund. Growfund only boots on the next request,
+		 * so the browser starts the migration with a separate request.
+		 */
+		public function setup_growfund() {
+			$this->authorize();
+
+			$mode = isset( $_POST['mode'] ) ? sanitize_key( wp_unslash( $_POST['mode'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified in authorize().
+			if ( ! in_array( $mode, array( 'donation', 'pledge' ), true ) ) {
+				wp_send_json_error( array( 'message' => __( 'Choose donation or reward (pledge) mode first.', 'wp-crowdfunding' ) ) );
+			}
+
+			update_option( EraseCrowdfundingData::AGREED_OPTION, 1 );
+
+			if ( ! Growfund::is_installed() ) {
+				if ( ! current_user_can( 'install_plugins' ) || ! \WPCF\MigrateIntoGrowfund::install_growfund_plugin() ) {
+					wp_send_json_error( array( 'message' => __( 'Growfund could not be installed automatically. Install it from Plugins → Add New, then try again.', 'wp-crowdfunding' ) ) );
+				}
+			}
+
+			if ( ! is_plugin_active( Growfund::PLUGIN ) ) {
+				if ( ! current_user_can( 'activate_plugins' ) || ! \WPCF\MigrateIntoGrowfund::activate_growfund_plugin() ) {
+					wp_send_json_error( array( 'message' => __( 'Growfund could not be activated. Activate it from the Plugins page, then try again.', 'wp-crowdfunding' ) ) );
+				}
+			}
+
+			wp_send_json_success();
+		}
 
 		public function migration_status() {
 			$this->authorize();

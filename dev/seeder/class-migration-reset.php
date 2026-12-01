@@ -16,7 +16,7 @@
 
 namespace WPCF\Dev;
 
-use WPCF\Growfund_Migration\Admin;
+use WPCF\Growfund_Migration\EraseCrowdfundingData;
 use WPCF\Growfund_Migration\Count_Cache;
 use WPCF\Growfund_Migration\Growfund;
 use WPCF\Growfund_Migration\Id_Map;
@@ -281,7 +281,7 @@ class Migration_Reset {
 			Removal::LOCK_OPTION,
 			Removal::COMPLETED_OPTION,
 			Id_Map::VERSION_OPTION,
-			Admin::AGREED_OPTION,
+			EraseCrowdfundingData::AGREED_OPTION,
 			'wpcf_last_checked_info_for_growfund_migration',
 		) as $option ) {
 			delete_option( $option );
@@ -296,7 +296,7 @@ class Migration_Reset {
 		\Growfund\Supports\Option::delete( Growfund::OPTION_WALLET_SYNCED );
 
 		// Per-user transients (suffixed with the user ID).
-		foreach ( array( Admin::AUTOSTART_TRANSIENT, \WPCF\Growfund_Migration\Mode_Lock::NOTICE_TRANSIENT ) as $prefix ) {
+		foreach ( array( \WPCF\Growfund_Migration\Mode_Lock::NOTICE_TRANSIENT ) as $prefix ) {
 			$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				$wpdb->prepare(
 					"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",

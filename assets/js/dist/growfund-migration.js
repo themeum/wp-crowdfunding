@@ -1,19 +1,27 @@
 /**
- * WP Crowdfunding → Growfund migration screen.
+ * WP Crowdfunding → Growfund migration.
+ *
+ * Two parts, each active only when its markup is on the page:
+ *  - #wpcf-gf-migration: progress view of the admin notice modal (migration);
+ *  - #wpcf-gf-removal: Crowdfunding → Settings → Growfund Migration (removal).
  *
  * Drives the batch loop: each request processes one batch on the server and
  * returns the progress; the next request continues from the stored cursor.
- * Closing the page simply pauses the loop; reopening it resumes.
+ * Closing the page simply pauses the loop; reopening the modal resumes.
  */
 jQuery(function ($) {
 	'use strict';
 
 	var config = window.wpcfGrowfundMigration;
 	var $root = $('#wpcf-gf-migration');
+	var $removalRoot = $('#wpcf-gf-removal');
 
-	if (!config || !$root.length) {
+	if (!config || (!$root.length && !$removalRoot.length)) {
 		return;
 	}
+
+	var $roots = $root.add($removalRoot);
+	var scopes = { migration: $root, removal: $removalRoot };
 
 	var i18n = config.i18n;
 	var loops = { migration: false, removal: false };
@@ -30,8 +38,9 @@ jQuery(function ($) {
 		});
 	}
 
-	function feedback(message, type) {
-		var $box = $root.find('.wpcf-gf-feedback');
+	// job: 'migration' or 'removal', i.e. which part shows the message.
+	function feedback(job, message, type) {
+		var $box = scopes[job].find('.wpcf-gf-feedback');
 		if (!message) {
 			$box.attr('hidden', true);
 			return;
@@ -119,9 +128,9 @@ jQuery(function ($) {
 		var busy = isBusy();
 		// Pause must stay usable while the migration loop runs, or it could never be paused.
 		var pauseAllowed = loops.migration && pending === 0;
-		var $buttons = $root.find('button[data-action]');
+		var $buttons = $roots.find('button[data-action]');
 
-		$root.toggleClass('is-busy', busy).attr('aria-busy', busy ? 'true' : 'false');
+		$roots.toggleClass('is-busy', busy).attr('aria-busy', busy ? 'true' : 'false');
 		$buttons.each(function () {
 			var $btn = $(this);
 			var exempt = $btn.data('action') === 'pause' && pauseAllowed;
@@ -131,7 +140,7 @@ jQuery(function ($) {
 		$buttons.removeClass('is-loading').removeAttr('aria-busy');
 		$.each(loops, function (job, running) {
 			if (running) {
-				var $btn = $root.find('[data-action="' + (loopButton[job] || loopFallback[job]) + '"]');
+				var $btn = scopes[job].find('[data-action="' + (loopButton[job] || loopFallback[job]) + '"]');
 				show($btn, true);
 				$btn.addClass('is-loading').attr('aria-busy', 'true').prop('disabled', true);
 			}
@@ -184,7 +193,7 @@ jQuery(function ($) {
 	var lastMigrationState = null;
 
 	function renderMigration(state) {
-		if (!state) {
+		if (!state || !$root.length) {
 			return;
 		}
 		lastMigrationState = state;
@@ -195,14 +204,6 @@ jQuery(function ($) {
 		renderChecks(state.checks);
 		renderSteps($root.find('[data-role="steps"]'), state.steps, i18n.migrated);
 		renderErrors($root.find('[data-role="errors"]'), state.errors);
-
-		// The mode is chosen once, when the migration is first started.
-		$root.find('input[name="wpcf_gf_mode"]').prop('disabled', !!state.mode_locked || running || !state.can_start);
-		show($root.find('[data-role="mode-locked"]'), !!state.mode_locked);
-		show($root.find('[data-role="mode-warning"]'), !state.mode_locked);
-		if (state.mode) {
-			$root.find('input[name="wpcf_gf_mode"][value="' + state.mode + '"]').prop('checked', true);
-		}
 
 		// The server decides which buttons are shown and usable (state.actions):
 		// Start only before the first run; Resume when there is something left to
@@ -227,6 +228,9 @@ jQuery(function ($) {
 			$tr.appendTo($tbody);
 		});
 		show($verify, status === 'completed');
+		show($root.find('[data-role="completed-next"]'), status === 'completed');
+		// Read by migrate-to-growfund.js: closing the modal then reloads the page.
+		$root.attr('data-completed', status === 'completed' ? '1' : '0');
 
 		if (running && !loops.migration) {
 			runLoop('migration');
@@ -236,12 +240,12 @@ jQuery(function ($) {
 	/* ---------- Removal ---------- */
 
 	function renderRemoval(state) {
-		if (!state) {
+		if (!state || !$removalRoot.length) {
 			return;
 		}
 		var status = state.status;
 		var running = status === 'running';
-		var $section = $root.find('[data-role="removal"]');
+		var $section = $removalRoot.find('[data-role="removal"]');
 
 		$section.find('[data-role="removal-status"]').text(statusLabel(status));
 		renderSteps($section.find('[data-role="removal-steps"]'), status === 'idle' ? [] : state.steps, i18n.removed);
@@ -263,7 +267,7 @@ jQuery(function ($) {
 	}
 
 	function updateRemovalButton() {
-		var $section = $root.find('[data-role="removal"]');
+		var $section = $removalRoot.find('[data-role="removal"]');
 		var ready = !$section.find('[data-role="removal-form"]').is('[hidden]')
 			&& $section.find('[data-role="removal-ack"]').is(':checked')
 			&& $.trim($section.find('[data-role="removal-confirm"]').val()) === config.confirmWord;
@@ -288,13 +292,13 @@ jQuery(function ($) {
 					var data = response && response.data ? response.data : {};
 					if (!response.success) {
 						setLoop(job, false);
-						feedback(data.message || i18n.requestFailed, 'error');
+						feedback(job, data.message || i18n.requestFailed, 'error');
 						actions[job].render(data.state);
 						return;
 					}
 					actions[job].render(data.state);
 					if (data.busy) {
-						feedback(i18n.retrying, 'info');
+						feedback(job, i18n.retrying, 'info');
 						setTimeout(next, BUSY_DELAY);
 						return;
 					}
@@ -303,7 +307,7 @@ jQuery(function ($) {
 						return;
 					}
 					setLoop(job, false);
-					feedback('', '');
+					feedback(job, '', '');
 					refreshAll();
 				})
 				.fail(function () {
@@ -311,7 +315,7 @@ jQuery(function ($) {
 					errorsInARow++;
 					if (errorsInARow >= MAX_ERRORS_IN_A_ROW) {
 						setLoop(job, false);
-						feedback(i18n.requestFailed, 'error');
+						feedback(job, i18n.requestFailed, 'error');
 						refreshAll();
 						return;
 					}
@@ -322,23 +326,37 @@ jQuery(function ($) {
 		next();
 	}
 
+	function refreshMigration() {
+		if (!$root.length) {
+			return $.Deferred().resolve().promise();
+		}
+		if (!lastMigrationState) {
+			$root.find('[data-role="status"]').text(i18n.loading);
+		}
+		return track(post('wpcf_gf_migration_status').done(function (r) {
+			if (r && r.data) {
+				renderMigration(r.data.state);
+			}
+		}));
+	}
+
+	function refreshRemoval() {
+		if (!$removalRoot.length) {
+			return $.Deferred().resolve().promise();
+		}
+		return track(post('wpcf_gf_removal_status').done(function (r) {
+			if (r && r.data) {
+				renderRemoval(r.data.state);
+			}
+		}));
+	}
+
 	function refreshAll() {
-		return track($.when(
-			post('wpcf_gf_migration_status').done(function (r) {
-				if (r && r.data) {
-					renderMigration(r.data.state);
-				}
-			}),
-			post('wpcf_gf_removal_status').done(function (r) {
-				if (r && r.data) {
-					renderRemoval(r.data.state);
-				}
-			})
-		));
+		return $.when(refreshMigration(), refreshRemoval());
 	}
 
 	function simple(action, data, job, $btn) {
-		feedback('', '');
+		feedback(job, '', '');
 		if ($btn && $btn.length) {
 			// If this request starts the batch loop, keep the spinner on this button.
 			loopButton[job] = $btn.data('action');
@@ -347,25 +365,19 @@ jQuery(function ($) {
 			.done(function (response) {
 				var payload = response && response.data ? response.data : {};
 				if (!response.success && payload.message) {
-					feedback(payload.message, 'error');
+					feedback(job, payload.message, 'error');
 				}
 				actions[job].render(payload.state);
 			})
 			.fail(function () {
-				feedback(i18n.requestFailed, 'error');
+				feedback(job, i18n.requestFailed, 'error');
 			});
 	}
 
-	// preconfirmed: the settings overwrite was already confirmed in the admin notice popup.
-	function startMigration($btn, preconfirmed) {
-		var mode = $root.find('input[name="wpcf_gf_mode"]:checked').val();
-		if (!mode) {
-			feedback(i18n.chooseMode, 'error');
-			return;
-		}
-		if (!preconfirmed && !window.confirm(i18n.confirmStart)) {
-			return;
-		}
+	// The mode chosen in the modal; the settings overwrite was confirmed there.
+	var chosenMode = '';
+
+	function startMigration(mode, $btn) {
 		var hidden = lastMigrationState && lastMigrationState.hidden_by_mode ? parseInt(lastMigrationState.hidden_by_mode[mode], 10) || 0 : 0;
 		if (hidden > 0 && !window.confirm(i18n.confirmModeSwitch.replace('%d', hidden))) {
 			return;
@@ -373,11 +385,56 @@ jQuery(function ($) {
 		simple('wpcf_gf_migration_start', { mode: mode }, 'migration', $btn);
 	}
 
+	// "Start migration" in the modal: install/activate Growfund first. Growfund
+	// boots on the next request, so the status and start requests follow.
+	function setupAndStart(mode) {
+		var $start = $root.find('[data-action="start"]');
+		chosenMode = mode;
+		feedback('migration', i18n.settingUp, 'info');
+		$root.find('[data-role="status"]').text(i18n.loading);
+
+		track(post('wpcf_gf_setup_growfund', { mode: mode }))
+			.done(function (response) {
+				if (!response || !response.success) {
+					feedback('migration', response && response.data && response.data.message ? response.data.message : i18n.requestFailed, 'error');
+					refreshMigration();
+					return;
+				}
+				feedback('migration', '', '');
+				refreshMigration().done(function () {
+					// Only before the first run and when the checks pass.
+					if ($start.is('[hidden]') || $start.data('wpcfDisabled')) {
+						return;
+					}
+					startMigration(mode, $start);
+				});
+			})
+			.fail(function () {
+				feedback('migration', i18n.requestFailed, 'error');
+				refreshMigration();
+			});
+	}
+
 	/* ---------- Events ---------- */
+
+	$(document).on('wpcf-gf-setup', function (e, mode) {
+		setupAndStart(mode);
+	});
+
+	$(document).on('wpcf-gf-open', function () {
+		if (!loops.migration && pending === 0) {
+			refreshMigration();
+		}
+	});
 
 	$root.on('click', '[data-action="start"]', function (e) {
 		e.preventDefault();
-		startMigration($(this));
+		var mode = chosenMode || (lastMigrationState && lastMigrationState.mode) || '';
+		if (!mode) {
+			$(document).trigger('wpcf-gf-choose-mode');
+			return;
+		}
+		startMigration(mode, $(this));
 	});
 	$root.on('click', '[data-action="resume"]', function (e) {
 		e.preventDefault();
@@ -392,15 +449,15 @@ jQuery(function ($) {
 		simple('wpcf_gf_migration_retry', {}, 'migration', $(this)).always(refreshAll);
 	});
 
-	$root.on('change keyup', '[data-role="removal-ack"], [data-role="removal-confirm"]', updateRemovalButton);
-	$root.on('click', '[data-action="removal-start"]', function (e) {
+	$removalRoot.on('change keyup', '[data-role="removal-ack"], [data-role="removal-confirm"]', updateRemovalButton);
+	$removalRoot.on('click', '[data-action="removal-start"]', function (e) {
 		e.preventDefault();
 		if (!window.confirm(i18n.confirmRemoval)) {
 			return;
 		}
-		simple('wpcf_gf_removal_start', { confirm: $.trim($root.find('[data-role="removal-confirm"]').val()) }, 'removal', $(this));
+		simple('wpcf_gf_removal_start', { confirm: $.trim($removalRoot.find('[data-role="removal-confirm"]').val()) }, 'removal', $(this));
 	});
-	$root.on('click', '[data-action="deactivate"]', function (e) {
+	$removalRoot.on('click', '[data-action="deactivate"]', function (e) {
 		e.preventDefault();
 		if (!window.confirm(i18n.confirmDeactivate)) {
 			return;
@@ -409,27 +466,18 @@ jQuery(function ($) {
 			if (response && response.success && response.data.redirect) {
 				window.location.href = response.data.redirect;
 			} else if (response && response.data && response.data.message) {
-				feedback(response.data.message, 'error');
+				feedback('removal', response.data.message, 'error');
 			}
 		});
 	});
 
 	// Keep Enter in the confirmation field from submitting the settings form.
-	$root.on('keydown', 'input', function (e) {
+	$roots.on('keydown', 'input', function (e) {
 		if (e.key === 'Enter') {
 			e.preventDefault();
 		}
 	});
 
-	// config.autostart is the mode chosen in the admin notice popup (queued server side, used once).
-	refreshAll().always(function () {
-		var $start = $root.find('[data-action="start"]');
-		var $mode = config.autostart ? $root.find('input[name="wpcf_gf_mode"][value="' + config.autostart + '"]') : $();
-		if (!$mode.length || !$start.is(':visible') || $start.prop('disabled')) {
-			return;
-		}
-		$mode.prop('checked', true);
-		$('html, body').animate({ scrollTop: $root.offset().top - 40 }, 200);
-		startMigration($start, true);
-	});
+	// The settings tab loads its state right away; the modal loads it when opened.
+	refreshRemoval();
 });

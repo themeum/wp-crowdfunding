@@ -6,51 +6,9 @@ defined( 'ABSPATH' ) || exit;
 
 if ( ! class_exists( 'MigrateIntoGrowfund' ) ) {
     class MigrateIntoGrowfund {
-        /** admin.php?action=… used by the migration tab's "Install / Activate Growfund" button. */
-        const SETUP_ACTION = 'wpcf_gf_setup_growfund';
-
         public function __construct() 
         {
-            add_action( 'admin_action_migrate_into_growfund', array( $this, 'migrate_to_growfund' ) );
-            add_action( 'admin_action_' . self::SETUP_ACTION, array( $this, 'setup_growfund' ) );
-        }
-
-        /**
-         * URL of the "Install / Activate Growfund" button on the migration tab.
-         *
-         * @return string
-         */
-        public static function setup_url()
-        {
-            return wp_nonce_url( admin_url( 'admin.php?action=' . self::SETUP_ACTION ), self::SETUP_ACTION );
-        }
-
-        /**
-         * "Install / Activate Growfund" from the migration tab: installs Growfund
-         * when it is missing, activates it, and returns to the migration tab,
-         * where the mode is chosen and the migration started.
-         */
-        public function setup_growfund()
-        {
-            check_admin_referer( self::SETUP_ACTION );
-
-            if ( ! current_user_can( 'activate_plugins' ) ) {
-                wp_die( esc_html__( 'You are not allowed to do this.', 'wp-crowdfunding' ), 403 );
-            }
-
-            if ( ! \WPCF\Growfund_Migration\Growfund::is_installed() ) {
-                if ( ! current_user_can( 'install_plugins' ) || ! $this->install_growfund_plugin() ) {
-                    $this->redirect_to_migration( array( 'wpcf_gf_notice' => 'install_failed' ) );
-                }
-            }
-
-            if ( ! is_plugin_active( \WPCF\Growfund_Migration\Growfund::PLUGIN ) ) {
-                if ( ! $this->activate_growfund_plugin() ) {
-                    $this->redirect_to_migration( array( 'wpcf_gf_notice' => 'activate_failed' ) );
-                }
-            }
-
-            $this->redirect_to_migration( array( 'wpcf_gf_notice' => 'growfund_ready' ) );
+            add_action( 'admin_action_migrate_into_growfund', array( $this, 'migrate_to_growfund' ) ); // @todo: need to check if this is required or not
         }
 
         public function get_last_checked_time() 
@@ -76,14 +34,17 @@ if ( ! class_exists( 'MigrateIntoGrowfund' ) ) {
 
         protected function add_scripts()
         {
-            wp_enqueue_script('wpcf-migrate-to-growfund-scripts', WPCF_DIR_URL . 'assets/js/dist/migrate-to-growfund.min.js', array('wpcf-jquery-scripts'), wpcf_asset_version( 'assets/js/dist/migrate-to-growfund.min.js' ), true);
+            // The modal's progress view is driven by the migration script.
+            \WPCF\Growfund_Migration\EraseCrowdfundingData::enqueue_assets();
+
+            wp_enqueue_script('wpcf-migrate-to-growfund-scripts', WPCF_DIR_URL . 'assets/js/dist/migrate-to-growfund.min.js', array('wpcf-jquery-scripts', \WPCF\Growfund_Migration\EraseCrowdfundingData::SCRIPT), wpcf_asset_version( 'assets/js/dist/migrate-to-growfund.min.js' ), true);
         }
 
         /**
-         * "Migrate to Growfund" / "Not ready yet" from the admin notice.
+         * "Not ready yet" from the admin notice: hides the notice for a while.
          *
-         * Installs and activates Growfund when needed, then opens the migration
-         * screen in WP Crowdfunding, where the migration itself runs.
+         * The migration itself runs in the notice's modal over admin-ajax
+         * (see Growfund_Migration\Migration_Controller), without leaving the page.
          */
         public function migrate_to_growfund()
         {
@@ -103,44 +64,7 @@ if ( ! class_exists( 'MigrateIntoGrowfund' ) ) {
                 $this->not_ready_yet();
             }
 
-            $agreed = isset( $_POST['growfund_agree_to_migrate_from_crowdfunding'] ) ? absint( $_POST['growfund_agree_to_migrate_from_crowdfunding'] ) : 0;
-
-            // Mode chosen in the popup: decides where contributions go in Growfund.
-            $mode = isset( $_POST['wpcf_gf_mode'] ) ? sanitize_key( wp_unslash( $_POST['wpcf_gf_mode'] ) ) : '';
-
-            if ( 0 === $agreed || ! in_array( $mode, array( 'donation', 'pledge' ), true ) ) {
-                wp_safe_redirect( wp_get_referer() ? wp_get_referer() : admin_url() );
-                exit;
-            }
-
-            update_option( \WPCF\Growfund_Migration\Admin::AGREED_OPTION, $agreed );
-
-            if ( ! \WPCF\Growfund_Migration\Growfund::is_installed() ) {
-                if ( ! current_user_can( 'install_plugins' ) || ! $this->install_growfund_plugin() ) {
-                    $this->redirect_to_migration( array( 'wpcf_gf_notice' => 'install_failed' ) );
-                }
-            }
-
-            if ( ! is_plugin_active( \WPCF\Growfund_Migration\Growfund::PLUGIN ) ) {
-                if ( ! current_user_can( 'activate_plugins' ) || ! $this->activate_growfund_plugin() ) {
-                    $this->redirect_to_migration( array( 'wpcf_gf_notice' => 'activate_failed' ) );
-                }
-            }
-
-            // The migration tab picks this up once and starts in the chosen mode.
-            \WPCF\Growfund_Migration\Admin::queue_autostart( $mode );
-
-            $this->redirect_to_migration();
-        }
-
-        /**
-         * Open the migration tab in WP Crowdfunding settings.
-         *
-         * @param array $args Extra query arguments.
-         */
-        protected function redirect_to_migration( array $args = array() )
-        {
-            wp_safe_redirect( \WPCF\Growfund_Migration\Admin::url( $args ) );
+            wp_safe_redirect( wp_get_referer() ? wp_get_referer() : admin_url() );
             exit;
         }
 
@@ -161,7 +85,7 @@ if ( ! class_exists( 'MigrateIntoGrowfund' ) ) {
         /**
          * @return bool Whether Growfund is active.
          */
-        protected function activate_growfund_plugin()
+        public static function activate_growfund_plugin()
         {
             $result = activate_plugin( \WPCF\Growfund_Migration\Growfund::PLUGIN );
 
@@ -183,7 +107,7 @@ if ( ! class_exists( 'MigrateIntoGrowfund' ) ) {
         /**
          * @return bool Whether Growfund is installed.
          */
-        protected function install_growfund_plugin() {
+        public static function install_growfund_plugin() {
 			
 			// request_filesystem_credentials() & co. are only loaded on full admin
 			// screens; admin-action and AJAX requests need them included.
@@ -239,7 +163,7 @@ if ( ! class_exists( 'MigrateIntoGrowfund' ) ) {
          * migration screen itself).
          */
         public function maybe_render_admin_notice() {
-            if ( ! current_user_can( 'manage_options' ) || ! \WPCF\Growfund_Migration\Admin::should_show_notice() ) {
+            if ( ! current_user_can( 'manage_options' ) || ! \WPCF\Growfund_Migration\EraseCrowdfundingData::should_show_notice() ) {
                 return;
             }
 
@@ -252,7 +176,10 @@ if ( ! class_exists( 'MigrateIntoGrowfund' ) ) {
             $twelve_hour = 12 * 60 * 60;
             $last_checked = (int) $last_check_info['last_checked'] ?? 0;
 
-            if ( !empty( $last_checked ) && $last_checked > ( time() - $twelve_hour ) ) {
+            // A run that was started (and not completed) is always offered, so it can be continued.
+            $has_run = ! empty( get_option( \WPCF\Growfund_Migration\Migration::STATE_OPTION ) );
+
+            if ( ! $has_run && !empty( $last_checked ) && $last_checked > ( time() - $twelve_hour ) ) {
                 return '';
             }
 
@@ -340,66 +267,74 @@ if ( ! class_exists( 'MigrateIntoGrowfund' ) ) {
                             </div>
                         </div>
                         <form class="wpcf-migration-consent-wrapper" method="POST" action="<?php echo esc_url( $action_url ) ?>">
+                            <?php if ( ! $has_run ) : ?>
                             <label for="wpcf-migration-consent-checkbox-input" class="wpcf-migration-consent-checkbox-label">
-                                <input type="checkbox" id="wpcf-migration-consent-checkbox-input" name="growfund_agree_to_migrate_from_crowdfunding" value="0" />
+                                <input type="checkbox" id="wpcf-migration-consent-checkbox-input" value="0" />
                                 <span class="wpcf-migration-consent-text">
                                     <?php esc_html_e( 'I have backed up my site & agree to the consents above.', 'wp-crowdfunding' ) ?>
                                 </span>
                             </label>
+                            <?php endif; ?>
                             <div class="wpcf-migration-consent-btn-wrapper">
-                                <button id="wpcf-migration-confirm-btn" type="button" class="wpcf-migration-confirm-btn" aria-haspopup="dialog" aria-controls="wpcf-migration-mode-modal" disabled>
+                                <button id="wpcf-migration-confirm-btn" type="button" class="wpcf-migration-confirm-btn<?php echo $has_run ? ' active' : ''; ?>" aria-haspopup="dialog" aria-controls="wpcf-migration-mode-modal" <?php disabled( ! $has_run ); ?>>
                                     <svg width="15" height="15" viewBox="0 0 15 15" fill="none" xmlns="http://www.w3.org/2000/svg">
                                     <path d="M0.5 11.1667H1.43333C2.3 11.1667 3.1 10.7667 3.63333 10.0333L7.7 4.3C8.16667 3.56667 9.03333 3.16667 9.9 3.16667H13.8333M11.1667 5.83333L13.8333 3.16667L11.1667 0.5M0.5 3.16667H1.76667C2.76667 3.16667 3.7 3.76667 4.16667 4.63333M13.8333 11.1667H9.9C9.03333 11.1667 8.16667 10.7 7.7 9.96667L7.36667 9.43333M11.1667 13.8333L13.8333 11.1667L11.1667 8.5" stroke="#F5F5F5" stroke-linecap="round" stroke-linejoin="round"/>
                                     </svg>
 
-                                    <?php esc_html_e( 'Migrate to Growfund', 'wp-crowdfunding' ) ?>
+                                    <?php $has_run ? esc_html_e( 'Continue migration', 'wp-crowdfunding' ) : esc_html_e( 'Migrate to Growfund', 'wp-crowdfunding' ) ?>
                                 </button>
                                 <button id="wpcf-migration-cancel-btn" type="button" class="wpcf-migration-cancel-btn">
                                     <input type="hidden" id="wpcf-migration-cancel-input" name="cancel_migration" value="0" />
                                     <?php esc_html_e( 'Not ready yet', 'wp-crowdfunding' ) ?>
                                 </button>
                             </div>
-
-                            <div id="wpcf-migration-mode-modal" class="wpcf-migration-modal" role="dialog" aria-modal="true" aria-labelledby="wpcf-migration-mode-title" aria-describedby="wpcf-migration-mode-desc" hidden>
-                                <div class="wpcf-migration-modal-backdrop" data-modal-close></div>
-                                <div class="wpcf-migration-modal-dialog">
-                                    <h2 id="wpcf-migration-mode-title" class="wpcf-migration-modal-title">
-                                        <?php esc_html_e( 'Choose your Growfund mode', 'wp-crowdfunding' ) ?>
-                                    </h2>
-                                    <p id="wpcf-migration-mode-desc" class="wpcf-migration-modal-text">
-                                        <?php esc_html_e( 'Your campaigns and contributions are migrated into this mode.', 'wp-crowdfunding' ) ?>
-                                    </p>
-                                    <fieldset class="wpcf-migration-mode-options">
-                                        <legend class="screen-reader-text"><?php esc_html_e( 'Growfund mode', 'wp-crowdfunding' ) ?></legend>
-                                        <label class="wpcf-migration-mode-option">
-                                            <input type="radio" name="wpcf_gf_mode" value="pledge" required />
-                                            <span>
-                                                <strong><?php esc_html_e( 'Reward-based', 'wp-crowdfunding' ) ?></strong>
-                                                <span><?php esc_html_e( 'Backers pledge and receive rewards.', 'wp-crowdfunding' ) ?></span>
-                                            </span>
-                                        </label>
-                                        <label class="wpcf-migration-mode-option">
-                                            <input type="radio" name="wpcf_gf_mode" value="donation" required />
-                                            <span>
-                                                <strong><?php esc_html_e( 'Donation-based', 'wp-crowdfunding' ) ?></strong>
-                                                <span><?php esc_html_e( 'Supporters donate without rewards.', 'wp-crowdfunding' ) ?></span>
-                                            </span>
-                                        </label>
-                                    </fieldset>
-                                    <p>
-                                        <?php esc_html_e( 'Growfund\'s payment, general and mode settings will be overwritten with your WooCommerce store settings and the mode chosen here. Your WP Crowdfunding data will not be changed.', 'wp-crowdfunding' ) ?>
-                                    </p>
-                                    <div class="wpcf-migration-modal-btn-wrapper">
-                                        <button id="wpcf-migration-mode-confirm" type="submit" class="wpcf-migration-confirm-btn" disabled>
-                                            <?php esc_html_e( 'Start migration', 'wp-crowdfunding' ) ?>
-                                        </button>
-                                        <button type="button" class="wpcf-migration-cancel-btn" data-modal-close>
-                                            <?php esc_html_e( 'Cancel', 'wp-crowdfunding' ) ?>
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
                         </form>
+                    </div>
+                </div>
+
+                <div id="wpcf-migration-mode-modal" class="wpcf-migration-modal" role="dialog" aria-modal="true" aria-labelledby="<?php echo $has_run ? 'wpcf-gf-migrate-title' : 'wpcf-migration-mode-title'; ?>" data-has-run="<?php echo $has_run ? '1' : '0'; ?>" hidden>
+                    <div class="wpcf-migration-modal-backdrop"></div>
+                    <div class="wpcf-migration-modal-dialog">
+                        <?php // View 1: choose the mode (first run only). ?>
+                        <div class="wpcf-migration-modal-view" data-view="mode"<?php echo $has_run ? ' hidden' : ''; ?>>
+                            <h2 id="wpcf-migration-mode-title" class="wpcf-migration-modal-title">
+                                <?php esc_html_e( 'Choose your Growfund mode', 'wp-crowdfunding' ) ?>
+                            </h2>
+                            <p id="wpcf-migration-mode-desc" class="wpcf-migration-modal-text">
+                                <?php esc_html_e( 'Your campaigns and contributions are migrated into this mode.', 'wp-crowdfunding' ) ?>
+                            </p>
+                            <fieldset class="wpcf-migration-mode-options">
+                                <legend class="screen-reader-text"><?php esc_html_e( 'Growfund mode', 'wp-crowdfunding' ) ?></legend>
+                                <label class="wpcf-migration-mode-option">
+                                    <input type="radio" name="wpcf_gf_mode" value="pledge" required />
+                                    <span>
+                                        <strong><?php esc_html_e( 'Reward-based', 'wp-crowdfunding' ) ?></strong>
+                                        <span><?php esc_html_e( 'Backers pledge and receive rewards.', 'wp-crowdfunding' ) ?></span>
+                                    </span>
+                                </label>
+                                <label class="wpcf-migration-mode-option">
+                                    <input type="radio" name="wpcf_gf_mode" value="donation" required />
+                                    <span>
+                                        <strong><?php esc_html_e( 'Donation-based', 'wp-crowdfunding' ) ?></strong>
+                                        <span><?php esc_html_e( 'Supporters donate without rewards.', 'wp-crowdfunding' ) ?></span>
+                                    </span>
+                                </label>
+                            </fieldset>
+                            <p>
+                                <?php esc_html_e( 'Growfund\'s payment, general and mode settings will be overwritten with your WooCommerce store settings and the mode chosen here. Your WP Crowdfunding data will not be changed.', 'wp-crowdfunding' ) ?>
+                            </p>
+                            <div class="wpcf-migration-modal-btn-wrapper">
+                                <button id="wpcf-migration-mode-confirm" type="button" class="wpcf-migration-confirm-btn" disabled>
+                                    <?php esc_html_e( 'Start migration', 'wp-crowdfunding' ) ?>
+                                </button>
+                                <button type="button" class="wpcf-migration-cancel-btn" data-modal-close>
+                                    <?php esc_html_e( 'Cancel', 'wp-crowdfunding' ) ?>
+                                </button>
+                            </div>
+                        </div>
+
+                        <?php // View 2: progress of the run, driven by assets/js/growfund-migration.js. ?>
+                        <?php include WPCF_DIR_PATH . 'includes/growfund-migration/views/modal-growfund-migration.php'; ?>
                     </div>
                 </div>
             </div>

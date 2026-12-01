@@ -63,7 +63,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Loader' ) ) {
 				'Mode_Lock.php',
 				'Removal.php',
 				'Migration_Controller.php',
-				'Admin.php',
+				'EraseCrowdfundingData.php',
 			);
 
 			foreach ( $files as $file ) {
@@ -83,7 +83,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Loader' ) ) {
 
 			if ( is_admin() ) {
 				new Migration_Controller();
-				new Admin();
+				new EraseCrowdfundingData();
 			}
 		}
 	}

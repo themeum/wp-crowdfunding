@@ -162,6 +162,9 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration' ) ) {
 			if ( ! Growfund::is_loaded() ) {
 				return array();
 			}
+			// The counts join the ID map, which may not exist before the first run
+			// (e.g. status right after Growfund was installed). No-op once created.
+			Id_Map::install();
 			// Cached for a day; flushed whenever a migration run changes things.
 			return Count_Cache::remember(
 				'migration_live',

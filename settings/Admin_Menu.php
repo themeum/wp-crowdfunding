@@ -265,7 +265,7 @@ class Admin_Menu {
 
             /**
              * Whether the tab gets the Save and Reset Settings buttons. Tabs with
-             * their own actions (e.g. Growfund Migration) return false.
+             * their own actions (e.g. Erase data after migration) return false.
              *
              * @param bool   $show        Default true.
              * @param string $current_tab Current tab slug.
