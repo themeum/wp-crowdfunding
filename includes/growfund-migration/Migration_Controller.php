@@ -9,27 +9,27 @@ namespace WPCF\Growfund_Migration;
 
 defined( 'ABSPATH' ) || exit;
 
-if ( ! class_exists( '\WPCF\Growfund_Migration\Ajax_Controller' ) ) {
+if ( ! class_exists( '\WPCF\Growfund_Migration\Migration_Controller' ) ) {
 
-	class Ajax_Controller {
+	class Migration_Controller {
 
 		const NONCE = 'wpcf_growfund_migration';
 
 		public function __construct() {
 			$actions = array(
-				'wpcf_gf_migration_status'       => 'migration_status',
-				'wpcf_gf_migration_start'        => 'migration_start',
-				'wpcf_gf_migration_resume'       => 'migration_resume',
-				'wpcf_gf_migration_pause'        => 'migration_pause',
-				'wpcf_gf_migration_batch'        => 'migration_batch',
-				'wpcf_gf_migration_retry'        => 'migration_retry',
-				'wpcf_gf_removal_status'         => 'removal_status',
-				'wpcf_gf_removal_start'          => 'removal_start',
-				'wpcf_gf_removal_batch'          => 'removal_batch',
-				'wpcf_gf_deactivate_crowdfunding' => 'deactivate_crowdfunding',
+				'wp_ajax_wpcf_gf_migration_status'       => 'migration_status',
+				'wp_ajax_wpcf_gf_migration_start'        => 'migration_start',
+				'wp_ajax_wpcf_gf_migration_resume'       => 'migration_resume',
+				'wp_ajax_wpcf_gf_migration_pause'        => 'migration_pause',
+				'wp_ajax_wpcf_gf_migration_batch'        => 'migration_batch',
+				'wp_ajax_wpcf_gf_migration_retry'        => 'migration_retry',
+				'wp_ajax_wpcf_gf_removal_status'         => 'removal_status',
+				'wp_ajax_wpcf_gf_removal_start'          => 'removal_start',
+				'wp_ajax_wpcf_gf_removal_batch'          => 'removal_batch',
+				'wp_ajax_wpcf_gf_deactivate_crowdfunding' => 'deactivate_crowdfunding',
 			);
 			foreach ( $actions as $action => $method ) {
-				add_action( 'wp_ajax_' . $action, array( $this, $method ) );
+				add_action( $action, array( $this, $method ) );
 			}
 		}
 

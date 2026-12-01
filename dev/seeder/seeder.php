@@ -18,5 +18,6 @@ if ( ! is_admin() || ( defined( 'WPCF_DEV_SEEDER' ) && ! WPCF_DEV_SEEDER ) ) {
 }
 
 require_once __DIR__ . '/class-seeder.php';
+require_once __DIR__ . '/class-migration-reset.php';
 require_once __DIR__ . '/class-admin-page.php';
 new \WPCF\Dev\Admin_Page();

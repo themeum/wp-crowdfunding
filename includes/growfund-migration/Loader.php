@@ -62,7 +62,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Loader' ) ) {
 				'Migration.php',
 				'Mode_Lock.php',
 				'Removal.php',
-				'Ajax_Controller.php',
+				'Migration_Controller.php',
 				'Admin.php',
 			);
 
@@ -82,7 +82,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Loader' ) ) {
 			Mode_Lock::register();
 
 			if ( is_admin() ) {
-				new Ajax_Controller();
+				new Migration_Controller();
 				new Admin();
 			}
 		}

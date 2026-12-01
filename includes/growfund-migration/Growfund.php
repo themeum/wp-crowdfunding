@@ -330,7 +330,9 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Growfund' ) ) {
 				if ( in_array( $key, array( self::OPTION_PAYMENT, self::OPTION_GENERAL ), true ) ) {
 					continue;
 				}
-				if ( false === \Growfund\Supports\Option::get( $key, false ) ) {
+				// Raw get_option(): Option::get() reshapes some groups (e.g. email and
+				// notifications) and never returns the default for them.
+				if ( false === get_option( $key, false ) ) {
 					\Growfund\Supports\Option::update( $key, $value );
 				}
 			}

@@ -128,7 +128,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Admin' ) ) {
 				'wpcfGrowfundMigration',
 				array(
 					'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
-					'nonce'       => wp_create_nonce( Ajax_Controller::NONCE ),
+					'migration_nonce' => wp_create_nonce( Migration_Controller::NONCE ),
 					'autostart'   => $autostart_mode,
 					'growfundUrl' => admin_url( 'admin.php?page=growfund' ),
 					'confirmWord' => Removal::CONFIRM_WORD,

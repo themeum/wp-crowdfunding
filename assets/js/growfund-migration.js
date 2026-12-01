@@ -26,7 +26,7 @@ jQuery(function ($) {
 			url: config.ajaxUrl,
 			method: 'POST',
 			dataType: 'json',
-			data: $.extend({ action: action, nonce: config.nonce }, data || {})
+			data: $.extend({ action: action, nonce: config.migration_nonce }, data || {})
 		});
 	}
 

@@ -62,6 +62,21 @@ class Admin_Page {
 					$counts['orders'],
 					$counts['users']
 				);
+			} elseif ( 'reset_migration' === $task ) {
+				$counts         = ( new Migration_Reset() )->run();
+				$notice['text'] = sprintf(
+					'Removed migrated data: %d campaigns, %d rewards/updates, %d comments, %d contributions, %d orders, %d bookmarks, %d withdrawals, %d wallet transactions, %d wallets and %d Growfund WooCommerce product. Migration state reset, you can start a fresh migration.',
+					$counts['campaigns'],
+					$counts['posts'],
+					$counts['comments'],
+					$counts['contributions'],
+					$counts['orders'],
+					$counts['bookmarks'],
+					$counts['withdrawals'],
+					$counts['transactions'],
+					$counts['wallets'],
+					$counts['product']
+				);
 			}
 		} catch ( \Throwable $e ) {
 			$notice = array(
@@ -107,6 +122,8 @@ class Admin_Page {
 				</form>
 			<?php endif; ?>
 
+			<?php $this->render_migration_reset(); ?>
+
 			<?php
 			if ( $reg ) {
 				$this->render_campaigns( $reg );
@@ -114,6 +131,28 @@ class Admin_Page {
 			}
 			?>
 		</div>
+		<?php
+	}
+
+	private function render_migration_reset() {
+		echo '<h2>Growfund migration</h2>';
+		if ( ! class_exists( '\WPCF\Growfund_Migration\Migration' ) || ! \WPCF\Growfund_Migration\Growfund::is_loaded() ) {
+			echo '<p class="description">Growfund is not active, so there is no migrated data to remove.</p>';
+			return;
+		}
+		if ( ! Migration_Reset::available() ) {
+			echo '<p class="description">No migration has been run yet. Nothing to remove.</p>';
+			return;
+		}
+		?>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:16px 0;">
+			<?php wp_nonce_field( self::ACTION ); ?>
+			<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
+			<p>
+				<button class="button button-secondary" name="task" value="reset_migration" style="color:#d63638;border-color:#d63638;" onclick="return confirm('Delete every Growfund record the migration created (campaigns, rewards, updates, comments, pledges/donations, migrated orders, Growfund\'s WooCommerce product, bookmarks, wallet records) and reset the migration state?\n\nWP Crowdfunding data and users are kept.');">Remove migrated data</button>
+			</p>
+			<p class="description">Deletes what is recorded in the migration ID map, every order created by the migration, and Growfund's internal WooCommerce product (recreated on the next Start), then clears the map, the run state, the completed flag and the mode lock, so the migration can be started fresh. WP Crowdfunding campaigns, orders and users are not touched. Roles and Growfund user meta added to users, and categories/tags, are kept (a new run reuses them).</p>
+		</form>
 		<?php
 	}
 

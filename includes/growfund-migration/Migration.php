@@ -119,6 +119,10 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration' ) ) {
 			}
 
 			Id_Map::install();
+			// A fresh migration starts from an empty map: rows left by an earlier run
+			// would be counted as migrated and could point at reused Growfund IDs.
+			Id_Map::clear();
+			Count_Cache::flush();
 
 			if ( ! Growfund::ensure_wc_product() ) {
 				return new \WP_Error( 'product', __( 'Could not create Growfund\'s WooCommerce product.', 'wp-crowdfunding' ) );

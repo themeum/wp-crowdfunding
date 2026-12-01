@@ -74,6 +74,16 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Id_Map' ) ) {
 		}
 
 		/**
+		 * Remove every mapping row, keeping the table.
+		 */
+		public static function clear() {
+			global $wpdb;
+			$table = self::table();
+			$wpdb->query( "DELETE FROM `{$table}`" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			self::$cache = array();
+		}
+
+		/**
 		 * @param string     $source_type Source kind (campaign, order, ...).
 		 * @param string|int $source_id   Source ID.
 		 * @param string     $target_type Target kind (campaign, contribution, ...).
