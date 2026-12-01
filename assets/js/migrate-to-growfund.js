@@ -21,18 +21,69 @@ jQuery(document).ready(function ($) {
         }
     });
 
-    $confirmBtn.on('click', function (e) {
-        if (!$checkbox.prop('checked')) {
-            e.preventDefault();
+    /* Mode popup: "Migrate to Growfund" asks for the mode before submitting. */
+    const $modal = $('#wpcf-migration-mode-modal');
+    const $modalConfirm = $('#wpcf-migration-mode-confirm');
+
+    var submitting = false;
+
+    // The user must pick a mode themselves: nothing is preselected.
+    function selectedMode() {
+        return $modal.find('input[name="wpcf_gf_mode"]:checked').val() || '';
+    }
+
+    function updateModalConfirm() {
+        var ready = selectedMode() !== '';
+        $modalConfirm.prop('disabled', submitting || !ready).toggleClass('active', ready);
+    }
+
+    function openModal() {
+        $modal.find('input[name="wpcf_gf_mode"]').prop('checked', false);
+        updateModalConfirm();
+        $modal.removeAttr('hidden');
+        $('body').addClass('wpcf-migration-modal-open');
+        $modal.find('input[name="wpcf_gf_mode"]').first().trigger('focus');
+    }
+
+    function closeModal() {
+        if (submitting) {
             return;
         }
+        $modal.attr('hidden', true);
+        $('body').removeClass('wpcf-migration-modal-open');
+        $confirmBtn.trigger('focus');
+    }
 
-        // Optional loading state
-        $(this)
-            .prop('disabled', true)
-            .addClass('loading');
+    $confirmBtn.on('click', function (e) {
+        e.preventDefault();
+        if (!$checkbox.prop('checked')) {
+            return;
+        }
+        openModal();
+    });
 
-        // Submit the form
+    $modal.on('click', '[data-modal-close]', function (e) {
+        e.preventDefault();
+        closeModal();
+    });
+
+    $(document).on('keydown', function (e) {
+        if (e.key === 'Escape' && !$modal.is('[hidden]')) {
+            closeModal();
+        }
+    });
+
+    $modal.on('change', 'input[name="wpcf_gf_mode"]', updateModalConfirm);
+
+    $modalConfirm.on('click', function (e) {
+        e.preventDefault();
+        if (!selectedMode()) {
+            return;
+        }
+        submitting = true;
+        $(this).prop('disabled', true).addClass('loading');
+        $modal.find('[data-modal-close]').prop('disabled', true);
+        $confirmBtn.prop('disabled', true).addClass('loading');
         $(this).closest('form').trigger('submit');
     });
 

@@ -61,6 +61,11 @@ class Seeder {
 
 		$this->unseed();
 
+		// Without this class WooCommerce falls back to WC_Product_Simple and saves campaigns as simple products.
+		if ( ! class_exists( 'WC_Product_Crowdfunding' ) && defined( 'WPCF_DIR_PATH' ) ) {
+			require_once WPCF_DIR_PATH . 'includes/woocommerce/WC_Product_Type.php';
+		}
+
 		if ( function_exists( 'set_time_limit' ) ) {
 			@set_time_limit( 0 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 		}
@@ -68,7 +73,6 @@ class Seeder {
 		// No emails for seeded users and orders (WP 5.7+, the plugin requires 5.9).
 		add_filter( 'pre_wp_mail', '__return_false', 999 );
 
-		mt_srand( 20261127 );
 		// The plugin compares strtotime( 'd-m-Y' ) with time(), so dates are built from time() too.
 		$this->now      = time();
 		$this->registry = array(
@@ -96,6 +100,7 @@ class Seeder {
 		$this->seed_campaigns();
 		$this->seed_bookmarks();
 		$this->seed_reviews();
+		$this->ensure_campaign_types();
 
 		$this->save_registry();
 
@@ -403,7 +408,7 @@ class Seeder {
 			'first_name' => $first,
 			'last_name'  => $last,
 			'company'    => '',
-			'address_1'  => mt_rand( 1, 200 ) . ' Seed Avenue',
+			'address_1'  => wp_rand( 1, 200 ) . ' Seed Avenue',
 			'address_2'  => '',
 			'city'       => 'Springfield',
 			'state'      => 'CA',
@@ -415,7 +420,7 @@ class Seeder {
 			update_user_meta( $user_id, 'shipping_' . $field, $value );
 		}
 		update_user_meta( $user_id, 'billing_email', $email );
-		update_user_meta( $user_id, 'billing_phone', '+1 555 01' . mt_rand( 10, 99 ) );
+		update_user_meta( $user_id, 'billing_phone', '+1 555 01' . wp_rand( 10, 99 ) );
 	}
 
 	private function billing_address( $user_id ) {
@@ -758,8 +763,8 @@ class Seeder {
 			$this->campaign_ids[ $spec['key'] ]    = (int) $post_id;
 			$this->save_registry();
 
-			wp_set_object_terms( $post_id, 'crowdfunding', 'product_type' );
-			$cat = isset( $this->cats[ $cat_keys[ $i % 3 ] ] ) ? $this->cats[ $cat_keys[ $i % 3 ] ] : 0;
+			$this->set_campaign_type( $post_id );
+			$cat =isset( $this->cats[ $cat_keys[ $i % 3 ] ] ) ? $this->cats[ $cat_keys[ $i % 3 ] ] : 0;
 			if ( $cat ) {
 				$terms = array( $cat );
 				if ( 0 === $i && isset( $this->cats['unmarked'] ) ) {
@@ -907,7 +912,7 @@ class Seeder {
 			}
 		} elseif ( ! empty( $spec['small_count'] ) ) {
 			for ( $k = 0; $k < $spec['small_count']; $k++ ) {
-				$pledges[] = array( mt_rand( 1, 4 ) * 5, $rotation[ $k % 3 ], false );
+				$pledges[] = array( wp_rand( 1, 4 ) * 5, $rotation[ $k % 3 ], false );
 			}
 		} elseif ( ! empty( $spec['pct'] ) ) {
 			$target = round( $spec['goal'] * $spec['pct'] / 100, 2 );
@@ -917,7 +922,7 @@ class Seeder {
 			$sum    = 0;
 			$k      = 0;
 			while ( $sum < $target ) {
-				$amount = $steps[ mt_rand( 0, count( $steps ) - 1 ) ];
+				$amount = $steps[ wp_rand( 0, count( $steps ) - 1 ) ];
 				if ( $sum + $amount > $target ) {
 					$amount = round( $target - $sum, 2 );
 				}
@@ -999,7 +1004,7 @@ class Seeder {
 		if ( $from > $to ) {
 			$from = $to - DAY_IN_SECONDS;
 		}
-		$utc = mt_rand( (int) $from, (int) $to );
+		$utc = wp_rand( (int) $from, (int) $to );
 		$order->set_date_created( $utc ); // Integer timestamps are read as UTC.
 
 		// Same meta the plugin writes on a real checkout.
@@ -1097,10 +1102,44 @@ class Seeder {
 			$this->registry['comments'][] = (int) $comment_id;
 			$touched[ $this->campaign_ids[ $r[0] ] ] = true;
 		}
-		if ( class_exists( '\WC_Comments' ) && method_exists( '\WC_Comments', 'clear_transients' ) ) {
-			foreach ( array_keys( $touched ) as $product_id ) {
+		// WC_Comments::clear_transients() saves the product through wc_get_product(). With a stale
+		// cached type that save rewrites the product to "simple", so set the type before and after.
+		foreach ( array_keys( $touched ) as $product_id ) {
+			$this->set_campaign_type( $product_id );
+			if ( class_exists( '\WC_Comments' ) && method_exists( '\WC_Comments', 'clear_transients' ) ) {
 				\WC_Comments::clear_transients( $product_id );
 			}
+			$this->set_campaign_type( $product_id );
+		}
+	}
+
+	/**
+	 * Mark a product as crowdfunding and drop WooCommerce's cached product type.
+	 */
+	private function set_campaign_type( $post_id ) {
+		wp_set_object_terms( $post_id, 'crowdfunding', 'product_type' );
+		if ( class_exists( '\WC_Cache_Helper' ) && method_exists( '\WC_Cache_Helper', 'invalidate_cache_group' ) ) {
+			\WC_Cache_Helper::invalidate_cache_group( 'product_' . $post_id );
+		}
+		clean_post_cache( $post_id );
+	}
+
+	/**
+	 * Every seeded product must be a crowdfunding product, never a simple one.
+	 */
+	private function ensure_campaign_types() {
+		$wrong = array();
+		foreach ( (array) $this->registry['products'] as $product_id ) {
+			if ( ! has_term( 'crowdfunding', 'product_type', $product_id ) ) {
+				$this->set_campaign_type( $product_id );
+				if ( ! has_term( 'crowdfunding', 'product_type', $product_id ) ) {
+					$wrong[] = $product_id;
+				}
+			}
+		}
+		if ( $wrong ) {
+			$this->save_registry();
+			throw new \RuntimeException( esc_html('These seeded products are not crowdfunding products: ' . implode( ', ', $wrong )) );
 		}
 	}
 

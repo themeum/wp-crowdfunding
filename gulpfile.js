@@ -1,5 +1,4 @@
 var gulp = require('gulp'),
-	sass = require('gulp-sass'),
 	rename = require('gulp-rename'),
 	prefix = require('gulp-autoprefixer'),
 	plumber = require('gulp-plumber'),
@@ -53,7 +52,7 @@ gulp.task('makepot', function () {
 
 gulp.task('pack-js', function () {
 	return gulp
-		.src(['assets/js/migrate-to-growfund.js', 'assets/js/crowdfunding-front.js', 'assets/js/crowdfunding.js', 'assets/js/mce-button.js'])
+		.src(['assets/js/migrate-to-growfund.js', 'assets/js/growfund-migration.js', 'assets/js/crowdfunding-front.js', 'assets/js/crowdfunding.js', 'assets/js/mce-button.js'])
 		.pipe(minify({ ext: '.min.js' }))
 		.pipe(gulp.dest('assets/js/dist'));
 });

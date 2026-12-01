@@ -59,13 +59,14 @@ final class Crowdfunding {
 					deactivate_plugins( plugin_basename( __FILE__ ) );
 				}
 
-				require_once WPCF_DIR_PATH.'includes/MigrateIntoGrowfund.php';
-				$migrate_into_growfund = new \WPCF\MigrateIntoGrowfund();
-
-				$growfund_file = WP_PLUGIN_DIR.'/growfund/growfund.php';
-				
-				if ( ! file_exists( $growfund_file ) || ! is_plugin_active( 'growfund/growfund.php' ) ) {
-					add_action( 'admin_notices', array($migrate_into_growfund, 'render_admin_notice') );
+				// WP Crowdfunding → Growfund migration. Loaded after Growfund has
+				// booted (Growfund boots on plugins_loaded, priority 10), so the
+				// migration can use Growfund's own classes.
+				require_once WPCF_DIR_PATH.'includes/growfund-migration/Loader.php';
+				if ( did_action( 'plugins_loaded' ) ) {
+					$this->load_growfund_migration();
+				} else {
+					add_action( 'plugins_loaded', array( $this, 'load_growfund_migration' ), \WPCF\Growfund_Migration\Loader::PRIORITY );
 				}
 			} else {
 				$cf_file = WP_PLUGIN_DIR.'/woocommerce/woocommerce.php';
@@ -79,7 +80,23 @@ final class Crowdfunding {
 			// Local Code
 		}
 	}
-	
+
+	/**
+	 * Load the WP Crowdfunding → Growfund migration once Growfund has booted.
+	 */
+	public function load_growfund_migration() {
+		\WPCF\Growfund_Migration\Loader::load();
+
+		require_once WPCF_DIR_PATH.'includes/MigrateIntoGrowfund.php';
+		$migrate_into_growfund = new \WPCF\MigrateIntoGrowfund();
+
+		// Offered until the migration has completed; afterwards the migration
+		// is only reachable from its settings tab.
+		if ( ! \WPCF\Growfund_Migration\Migration::is_completed() ) {
+			add_action( 'admin_notices', array($migrate_into_growfund, 'maybe_render_admin_notice') );
+		}
+	}
+
 	// Register Widgets
 	public function register_backer_widget(){
 		require_once WPCF_DIR_PATH.'includes/woocommerce/Widget.php';

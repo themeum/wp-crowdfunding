@@ -119,8 +119,8 @@ class Base
     public function admin_script()
     {
         wp_enqueue_style('wp-color-picker');
-        wp_enqueue_style('wpcf-crowdfunding-css', WPCF_DIR_URL . 'assets/css/dist/crowdfunding.css', false, WPCF_VERSION);
-        wp_enqueue_script('wpcf-jquery-scripts', WPCF_DIR_URL . 'assets/js/dist/crowdfunding.min.js', array('jquery', 'wp-color-picker'), WPCF_VERSION, true);
+        wp_enqueue_style('wpcf-crowdfunding-css', WPCF_DIR_URL . 'assets/css/dist/crowdfunding.css', false, wpcf_asset_version( 'assets/css/dist/crowdfunding.css' ));
+        wp_enqueue_script('wpcf-jquery-scripts', WPCF_DIR_URL . 'assets/js/dist/crowdfunding.min.js', array('jquery', 'wp-color-picker'), wpcf_asset_version( 'assets/js/dist/crowdfunding.min.js' ), true);
         wp_localize_script(
             'wpcf-jquery-scripts',
             'cfajax',
@@ -138,17 +138,17 @@ class Base
      */
     public function frontend_script()
     {
-        wp_enqueue_style('magnific-popup-css-front', WPCF_DIR_URL . 'assets/css/magnific-popup.css', false, WPCF_VERSION);
-        wp_enqueue_style('neo-crowdfunding-css-front', WPCF_DIR_URL . 'assets/css/dist/crowdfunding-front.css', false, WPCF_VERSION);
+        wp_enqueue_style('magnific-popup-css-front', WPCF_DIR_URL . 'assets/css/magnific-popup.css', false, wpcf_asset_version( 'assets/css/magnific-popup.css' ));
+        wp_enqueue_style('neo-crowdfunding-css-front', WPCF_DIR_URL . 'assets/css/dist/crowdfunding-front.css', false, wpcf_asset_version( 'assets/css/dist/crowdfunding-front.css' ));
         if ( defined( 'WC_PLUGIN_FILE' ) ) {
             wp_enqueue_style( 'jquery-ui', plugins_url( 'assets/css/jquery-ui/jquery-ui.min.css', WC_PLUGIN_FILE ), array(), defined( 'WC_VERSION' ) ? WC_VERSION : WPCF_VERSION );
         }
 
         wp_enqueue_script('jquery');
         wp_enqueue_script( 'jquery-ui-datepicker' );
-        wp_enqueue_script('jquery.easypiechart', WPCF_DIR_URL . 'assets/js/jquery.easypiechart.min.js', array('jquery'), WPCF_VERSION, true);
-        wp_enqueue_script('wp-neo-jquery.magnific-popup.min-front', WPCF_DIR_URL . 'assets/js/jquery.magnific-popup.min.js', array('jquery'), WPCF_VERSION, true);
-        wp_enqueue_script('wp-neo-jquery-scripts-front', WPCF_DIR_URL . 'assets/js/dist/crowdfunding-front.js', array('jquery'), WPCF_VERSION, true);
+        wp_enqueue_script('jquery.easypiechart', WPCF_DIR_URL . 'assets/js/jquery.easypiechart.min.js', array('jquery'), wpcf_asset_version( 'assets/js/jquery.easypiechart.min.js' ), true);
+        wp_enqueue_script('wp-neo-jquery.magnific-popup.min-front', WPCF_DIR_URL . 'assets/js/jquery.magnific-popup.min.js', array('jquery'), wpcf_asset_version( 'assets/js/jquery.magnific-popup.min.js' ), true);
+        wp_enqueue_script('wp-neo-jquery-scripts-front', WPCF_DIR_URL . 'assets/js/dist/crowdfunding-front.js', array('jquery'), wpcf_asset_version( 'assets/js/dist/crowdfunding-front.js' ), true);
         wp_localize_script( 
             'wp-neo-jquery-scripts-front', 
             'wpcf_ajax_object', 
