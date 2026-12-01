@@ -20,8 +20,16 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Runner' ) ) {
 
 	class Runner {
 
-		/** Seconds of work per request before handing back to the browser. */
+		/** Hard limit: seconds of work per request (also sizes the PHP time limit). */
 		const TIME_BUDGET = 20;
+
+		/**
+		 * Soft limit: a request keeps starting new batches until it has worked
+		 * this long, then hands back so the admin screen can show progress.
+		 * Fewer, fuller requests avoid paying WordPress' bootstrap and the
+		 * status response for every small batch.
+		 */
+		const REQUEST_BUDGET = 5;
 
 		/** @var State */
 		protected $state;
@@ -90,10 +98,15 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Runner' ) ) {
 				$step = $this->current_step();
 
 				while ( $step ) {
-					$this->run_step_batch( $step, $started );
+					$handled = $this->run_step_batch( $step, $started );
 
-					$progress = $this->state->step( $step->key() );
-					if ( ! $progress['done'] || $this->out_of_time( $started ) ) {
+					// Stop when out of time, when a step stays open without
+					// records to process (nothing more to do this request), or
+					// when the run was paused from another request meanwhile.
+					if ( ! $handled && ! $this->state->step( $step->key() )['done'] ) {
+						break;
+					}
+					if ( $this->out_of_time( $started, self::REQUEST_BUDGET ) || ! $this->still_running() ) {
 						break;
 					}
 					$step = $this->current_step();
@@ -245,10 +258,15 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Runner' ) ) {
 					$this->state->update_step( $key, array( 'done' => true ) );
 				}
 				$this->state->save();
-				return;
+				return 0;
 			}
 
+			// One lookup for the whole batch instead of one per record.
+			$step->prefetch( $ids );
+
+			$handled = 0;
 			foreach ( $ids as $id ) {
+				++$handled;
 				$counts   = $this->process_item( $step, $id );
 				$progress = $this->state->step( $key );
 				$values   = array( 'cursor' => (int) $id );
@@ -265,14 +283,35 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Runner' ) ) {
 
 				// Saved after every record so a crash loses at most one record's
 				// bookkeeping; the record itself is protected by the ID map.
+				// A pause made meanwhile is adopted first, so saving the
+				// progress does not overwrite it, and the request stops.
+				$running = $this->still_running();
 				$this->state->update_step( $key, $values )->save();
 
-				if ( $this->out_of_time( $started ) ) {
+				if ( ! $running || $this->out_of_time( $started ) ) {
 					break;
 				}
 			}
 
+			// Keeps memory flat across the batches of a request.
 			Db::flush_runtime_cache();
+
+			return $handled;
+		}
+
+		/**
+		 * Whether the run is still "running" in the database. A pause saved by
+		 * another request is adopted, so the next save does not overwrite it.
+		 *
+		 * @return bool
+		 */
+		protected function still_running() {
+			$status = $this->state->stored_status();
+			if ( null !== $status && State::STATUS_RUNNING !== $status ) {
+				$this->state->set( 'status', $status );
+				return false;
+			}
+			return true;
 		}
 
 		/**
@@ -328,8 +367,8 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Runner' ) ) {
 			do_action( 'wpcf_growfund_batch_job_completed', $this->state, $this );
 		}
 
-		protected function out_of_time( $started ) {
-			return ( microtime( true ) - $started ) >= self::TIME_BUDGET;
+		protected function out_of_time( $started, $budget = self::TIME_BUDGET ) {
+			return ( microtime( true ) - $started ) >= $budget;
 		}
 
 		protected function prepare_environment() {
@@ -339,7 +378,11 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Runner' ) ) {
 				@set_time_limit( self::TIME_BUDGET * 3 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 			}
 			wp_raise_memory_limit( 'admin' );
-			wp_suspend_cache_addition( true );
+			// The object cache stays on: with additions suspended every
+			// get_post(), get_post_meta(), get_userdata() and WooCommerce order
+			// read went back to the database, several hundred queries per
+			// order. Memory stays bounded because the runtime cache is flushed
+			// after every batch (Db::flush_runtime_cache()).
 			Mail_Guard::enable();
 		}
 	}

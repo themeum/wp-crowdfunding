@@ -11,6 +11,8 @@
  *  - order meta and item meta `growfund_contribution_id` hold the contribution ID,
  *  - the contribution's transaction_id is 'wc_{order_id}'.
  *
+ * The original order's status is kept, but its refund records are not copied.
+ *
  * With that in place Growfund keeps the contribution in sync when the order's
  * status changes later.
  *
@@ -32,10 +34,15 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Order_Writer' ) ) {
 		 * @param \WC_Order_Item_Product $source_item     The crowdfunding line item.
 		 * @param int                    $contribution_id Growfund contribution ID.
 		 * @param string                 $item_name       Line item name (campaign title).
+		 * @param callable               $on_saved        Called with the new order as soon as it has an ID,
+		 *                                                inside save() and before WooCommerce's status hooks
+		 *                                                fire. Use it to link the contribution
+		 *                                                (transaction_id = wc_{order_id}) so Growfund's status
+		 *                                                sync finds it.
 		 * @return \WC_Order The new order.
 		 * @throws \RuntimeException When the order cannot be created.
 		 */
-		public static function create( \WC_Order $source, \WC_Order_Item_Product $source_item, $contribution_id, $item_name ) {
+		public static function create( \WC_Order $source, \WC_Order_Item_Product $source_item, $contribution_id, $item_name, callable $on_saved ) {
 			$product_id = Growfund::wc_product_id();
 			if ( ! $product_id ) {
 				throw new \RuntimeException( esc_html__('Growfund\'s WooCommerce product is missing.', 'wp-crowdfunding') );
@@ -55,12 +62,6 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Order_Writer' ) ) {
 			$order->set_address( $source->get_address( 'billing' ), 'billing' );
 			$order->set_address( $source->get_address( 'shipping' ), 'shipping' );
 			$order->set_date_created( $source->get_date_created() ? $source->get_date_created()->getTimestamp() : time() );
-			if ( $source->get_date_paid() ) {
-				$order->set_date_paid( $source->get_date_paid()->getTimestamp() );
-			}
-			if ( $source->get_date_completed() ) {
-				$order->set_date_completed( $source->get_date_completed()->getTimestamp() );
-			}
 
 			// The amounts are copied, never recalculated, so the totals match the original.
 			$shipping_total = (float) $source->get_shipping_total();
@@ -136,72 +137,42 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Order_Writer' ) ) {
 				$order->update_meta_data( '_wpcf_source_transaction_id', $source->get_transaction_id() );
 			}
 
-			// Saved as pending first. The final status is applied in finish(), after
-			// the refunds are copied: saving straight to "refunded" would make
-			// WooCommerce create an automatic full refund of its own.
-			$order->set_status( 'pending' );
-			$order_id = $order->save();
+			// Saved straight with the original status and dates. set_status() stamps
+			// "paid" and "completed" dates with the current time, so the original
+			// dates are set after it.
+			$order->set_status( $source->get_status() );
+			$order->set_date_paid( $source->get_date_paid() ? $source->get_date_paid()->getTimestamp() : null );
+			$order->set_date_completed( $source->get_date_completed() ? $source->get_date_completed()->getTimestamp() : null );
+
+			// Link the contribution as soon as the order has an ID. woocommerce_new_order
+			// fires inside save(), before the status hooks Growfund syncs on.
+			$link = function ( $order_id, $new_order ) use ( &$link, $on_saved ) {
+				remove_action( 'woocommerce_new_order', $link, 10 );
+				call_user_func( $on_saved, $new_order );
+			};
+			add_action( 'woocommerce_new_order', $link, 10, 2 );
+
+			// Refunds are not migrated. Saving as "refunded" would make WooCommerce
+			// add an automatic full refund of its own, so that is switched off too.
+			$auto_refund = remove_action( 'woocommerce_order_status_refunded', 'wc_order_fully_refunded' );
+
+			try {
+				$order_id = $order->save();
+			} finally {
+				remove_action( 'woocommerce_new_order', $link, 10 );
+				if ( $auto_refund ) {
+					add_action( 'woocommerce_order_status_refunded', 'wc_order_fully_refunded' );
+				}
+			}
 
 			if ( ! $order_id ) {
 				throw new \RuntimeException( esc_html__('WooCommerce could not save the new order.', 'wp-crowdfunding') );
 			}
 
+			/* translators: %d: original order ID */
+			$order->add_order_note( sprintf( __( 'Migrated from WP Crowdfunding order #%d.', 'wp-crowdfunding' ), $source->get_id() ), 0, false );
+
 			return $order;
-		}
-
-		/**
-		 * Copy refunds and finish the order. Runs after the contribution's
-		 * transaction_id points at the new order, so any status sync Growfund
-		 * performs lands on the right contribution.
-		 *
-		 * @param \WC_Order $source Original order.
-		 * @param \WC_Order $order  New order.
-		 * @return void
-		 * @throws \RuntimeException When a refund cannot be created.
-		 */
-		public static function finish( \WC_Order $source, \WC_Order $order ) {
-			$status  = $source->get_status();
-			$refunds = array_reverse( $source->get_refunds() ); // Oldest first.
-
-			foreach ( $refunds as $source_refund ) {
-				$refund = wc_create_refund(
-					array(
-						'order_id'       => $order->get_id(),
-						'amount'         => wc_format_decimal( $source_refund->get_amount() ),
-						'reason'         => $source_refund->get_reason(),
-						'refund_payment' => false,
-						'restock_items'  => false,
-					)
-				);
-				if ( is_wp_error( $refund ) ) {
-					throw new \RuntimeException( esc_html__('Refund copy failed: ', 'wp-crowdfunding') . esc_html($refund->get_error_message()) );
-				}
-				if ( $source_refund->get_date_created() ) {
-					$refund->set_date_created( $source_refund->get_date_created()->getTimestamp() );
-				}
-				$refund->set_refunded_by( $source_refund->get_refunded_by() );
-				$refund->save();
-			}
-
-			$order = wc_get_order( $order->get_id() );
-			if ( ! $order ) {
-				throw new \RuntimeException( esc_html__('The new order disappeared while it was being created.', 'wp-crowdfunding') );
-			}
-
-			// Apply the original status. The transition stamps "paid" and
-			// "completed" dates with the current time, so restore the original ones.
-			if ( $order->get_status() !== $status ) {
-				$order->set_status( $status );
-				$order->save();
-			}
-			$order->set_date_paid( $source->get_date_paid() ? $source->get_date_paid()->getTimestamp() : null );
-			$order->set_date_completed( $source->get_date_completed() ? $source->get_date_completed()->getTimestamp() : null );
-			$order->save();
-
-			if ( $order ) {
-				/* translators: %d: original order ID */
-				$order->add_order_note( sprintf( __( 'Migrated from WP Crowdfunding order #%d.', 'wp-crowdfunding' ), $source->get_id() ), 0, false );
-			}
 		}
 	}
 }

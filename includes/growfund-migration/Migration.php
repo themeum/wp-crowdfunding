@@ -347,7 +347,9 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration' ) ) {
 				);
 			}
 
-			$can_start    = Environment::can_start();
+			// Each check queries the database; computed once for the response.
+			$checks       = Environment::checks();
+			$can_start    = Environment::can_start( $checks );
 			$pending      = ( null === $live || $idle ) ? null : $this->pending( $live );
 			$failed_count = $this->state->failed_count();
 
@@ -379,11 +381,11 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration' ) ) {
 				'current_step' => $this->state->get( 'current_step' ),
 				'steps'        => $steps,
 				'errors'       => array_slice( (array) $this->state->get( 'errors' ), 0, 20 ),
-				'failed_count' => $this->state->failed_count(),
+				'failed_count' => $failed_count,
 				'completed'    => self::is_completed(),
 				'completed_at' => (int) get_option( self::COMPLETED_OPTION ),
-				'checks'       => Environment::checks(),
-				'can_start'    => Environment::can_start(),
+				'checks'       => $checks,
+				'can_start'    => $can_start,
 				'growfund_mode' => Growfund::is_active() ? ( Growfund::is_donation_mode() ? 'donation' : 'pledge' ) : '',
 				'settings_applied' => (string) get_option( self::SETTINGS_OPTION ),
 				// Contributions already in Growfund that a given mode would hide.

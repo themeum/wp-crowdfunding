@@ -70,7 +70,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Contribution_Step' ) ) {
 
 			$order = wc_get_order( $order_id );
 
-			// Missing orders and refund records (refunds are copied with their order).
+			// Missing orders and refund records (refunds are not migrated).
 			if ( ! $order || ! is_a( $order, 'WC_Order' ) || is_a( $order, 'WC_Order_Refund' ) ) {
 				return self::RESULT_SKIPPED;
 			}
@@ -170,13 +170,17 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Contribution_Step' ) ) {
 
 			$contribution_id = Db::insert( $table, $dto );
 
-			$new_order = Order_Writer::create( $order, $item, $contribution_id, get_the_title( $campaign_id ) );
-
-			// Linked exactly like a Growfund checkout order (transaction_id = wc_{order_id}).
-			$dto->transaction_id = 'wc_' . $new_order->get_id();
-			Db::update( $table, $dto->pick( array( 'transaction_id' ) ), array( 'ID' => $contribution_id ) );
-
-			Order_Writer::finish( $order, $new_order );
+			$new_order = Order_Writer::create(
+				$order,
+				$item,
+				$contribution_id,
+				get_post_field( 'post_title', $campaign_id ),
+				function ( \WC_Order $new_order ) use ( $dto, $table, $contribution_id ) {
+					// Linked exactly like a Growfund checkout order (transaction_id = wc_{order_id}).
+					$dto->transaction_id = 'wc_' . $new_order->get_id();
+					Db::update( $table, $dto->pick( array( 'transaction_id' ) ), array( 'ID' => $contribution_id ) );
+				}
+			);
 
 			Id_Map::add( 'order', $order_id, 'contribution', $contribution_id );
 			Id_Map::add( 'order', $order_id, 'wc_order', $new_order->get_id() );

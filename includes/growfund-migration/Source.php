@@ -180,6 +180,27 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Source' ) ) {
 		}
 
 		/**
+		 * loved_campaign_ids usermeta rows after $cursor, ascending, with their
+		 * users primed in the object cache.
+		 *
+		 * @param int $cursor Last umeta_id seen.
+		 * @param int $limit  Maximum number of rows.
+		 * @return object[] {umeta_id, user_id, meta_value}
+		 */
+		public static function bookmark_rows( $cursor, $limit ) {
+			$rows = (array) self::bookmarks_query()
+				->select( array( 'umeta_id', 'user_id', 'meta_value' ) )
+				->where( 'umeta_id', '>', (int) $cursor )
+				->order_by( 'umeta_id', 'ASC' )
+				->limit( (int) $limit )
+				->get();
+			if ( $rows ) {
+				cache_users( self::ids( $rows, 'user_id' ) );
+			}
+			return $rows;
+		}
+
+		/**
 		 * One loved_campaign_ids usermeta row.
 		 *
 		 * @param int $umeta_id Row ID.

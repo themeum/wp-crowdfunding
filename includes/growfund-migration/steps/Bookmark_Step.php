@@ -39,10 +39,30 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Bookmark_Step' ) ) {
 		 */
 		public function count_total() {
 			$total = 0;
-			foreach ( Source::bookmark_meta_ids( 0, PHP_INT_MAX ) as $umeta_id ) {
-				$total += count( $this->loved_products( Source::bookmark_meta( $umeta_id ) ) );
-			}
+			$this->each_row(
+				function ( $row ) use ( &$total ) {
+					$total += count( $this->loved_products( $row ) );
+				}
+			);
 			return $total;
+		}
+
+		/**
+		 * Call $callback for every loved_campaign_ids row, read in chunks
+		 * (one query per chunk, not one per row; memory stays flat).
+		 *
+		 * @param callable $callback Receives the row {umeta_id, user_id, meta_value}.
+		 * @return void
+		 */
+		protected function each_row( callable $callback ) {
+			$cursor = 0;
+			do {
+				$rows = Source::bookmark_rows( $cursor, 500 );
+				foreach ( $rows as $row ) {
+					$callback( $row );
+					$cursor = (int) $row->umeta_id;
+				}
+			} while ( count( $rows ) === 500 );
 		}
 
 		/**
@@ -55,25 +75,27 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Bookmark_Step' ) ) {
 			$migrated   = 0;
 			$failed     = 0;
 
-			foreach ( Source::bookmark_meta_ids( 0, PHP_INT_MAX ) as $umeta_id ) {
-				$row      = Source::bookmark_meta( $umeta_id );
-				$products = $this->loved_products( $row );
-				$units    = count( $products );
-				$total   += $units;
-				if ( ! $units || (int) $umeta_id > (int) $cursor ) {
-					continue;
+			$this->each_row(
+				function ( $row ) use ( $cursor, $failed_ids, &$total, &$processed, &$migrated, &$failed ) {
+					$umeta_id = (int) $row->umeta_id;
+					$products = $this->loved_products( $row );
+					$units    = count( $products );
+					$total   += $units;
+					if ( ! $units || $umeta_id > (int) $cursor ) {
+						return;
+					}
+					$processed += $units;
+					if ( in_array( $umeta_id, $failed_ids, true ) ) {
+						$failed += $units;
+						return;
+					}
+					$keys = array();
+					foreach ( $products as $product_id ) {
+						$keys[] = (int) $row->user_id . ':' . $product_id;
+					}
+					$migrated += count( Id_Map::get_many( 'bookmark', $keys, 'bookmark' ) );
 				}
-				$processed += $units;
-				if ( in_array( (int) $umeta_id, $failed_ids, true ) ) {
-					$failed += $units;
-					continue;
-				}
-				$keys = array();
-				foreach ( $products as $product_id ) {
-					$keys[] = (int) $row->user_id . ':' . $product_id;
-				}
-				$migrated += count( Id_Map::get_many( 'bookmark', $keys, 'bookmark' ) );
-			}
+			);
 
 			return self::counts_from( $total, $processed, $migrated, $failed );
 		}

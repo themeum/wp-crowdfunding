@@ -101,10 +101,11 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Environment' ) ) {
 		}
 
 		/**
+		 * @param array|null $checks checks(), when already computed.
 		 * @return bool True when nothing blocks a migration.
 		 */
-		public static function can_start() {
-			foreach ( self::checks() as $check ) {
+		public static function can_start( $checks = null ) {
+			foreach ( null === $checks ? self::checks() : $checks as $check ) {
 				if ( self::FAIL === $check['status'] ) {
 					return false;
 				}

@@ -61,6 +61,21 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Abstract_Step' ) ) {
 		abstract public function process( $id );
 
 		/**
+		 * Load what process() will look up for a batch of records, in bulk.
+		 * By default: the batch's ID map rows (found or not), so the
+		 * "already migrated?" check costs one query per batch, not per record.
+		 *
+		 * @param int[] $ids Source IDs of the batch.
+		 * @return void
+		 */
+		public function prefetch( array $ids ) {
+			$keys = $this->map_keys();
+			if ( $keys && $ids ) {
+				\WPCF\Growfund_Migration\Id_Map::get_many( $keys[0], $ids, $keys[1] );
+			}
+		}
+
+		/**
 		 * Whether the step applies to this run at all.
 		 */
 		public function is_applicable() {

@@ -108,9 +108,12 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Id_Map' ) ) {
 			foreach ( $source_ids as $id ) {
 				$id = (string) $id;
 				if ( isset( self::$cache[ $bucket ][ $id ] ) ) {
-					$result[ $id ] = self::$cache[ $bucket ][ $id ];
+					// 0 is a cached "not mapped".
+					if ( self::$cache[ $bucket ][ $id ] ) {
+						$result[ $id ] = self::$cache[ $bucket ][ $id ];
+					}
 				} else {
-					$query[] = $id;
+					$query[ $id ] = $id;
 				}
 			}
 
@@ -119,11 +122,16 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Id_Map' ) ) {
 					->select( array( 'source_id', 'target_id' ) )
 					->where( 'source_type', (string) $source_type )
 					->where( 'target_type', (string) $target_type )
-					->where_in( 'source_id', $query )
+					->where_in( 'source_id', array_values( $query ) )
 					->get();
 				foreach ( (array) $rows as $row ) {
-					self::$cache[ $bucket ][ (string) $row->source_id ] = (int) $row->target_id;
-					$result[ (string) $row->source_id ]                 = (int) $row->target_id;
+					$result[ (string) $row->source_id ] = (int) $row->target_id;
+				}
+				// Misses are remembered too. Only the request holding the
+				// migration lock writes the map, and add() updates this cache,
+				// so a cached miss cannot go stale (rollbacks flush it).
+				foreach ( $query as $id ) {
+					self::$cache[ $bucket ][ $id ] = isset( $result[ $id ] ) ? $result[ $id ] : 0;
 				}
 			}
 

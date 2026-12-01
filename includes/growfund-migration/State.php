@@ -59,6 +59,22 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\State' ) ) {
 			);
 		}
 
+		/**
+		 * The status saved in the database right now, read past the object
+		 * cache (another request may have paused the run).
+		 *
+		 * @return string|null Null when nothing is saved.
+		 */
+		public function stored_status() {
+			global $wpdb;
+			$raw = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $this->option ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			if ( null === $raw ) {
+				return null;
+			}
+			$data = maybe_unserialize( $raw );
+			return is_array( $data ) && isset( $data['status'] ) ? (string) $data['status'] : null;
+		}
+
 		public function save() {
 			$this->data['updated_at'] = time();
 			update_option( $this->option, $this->data, false );
