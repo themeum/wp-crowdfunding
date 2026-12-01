@@ -25,10 +25,7 @@ $wpcf_gf_success   = array(
 	'growfund_ready' => __( 'Growfund is installed and active. Choose the Growfund mode below and start the migration.', 'wp-crowdfunding' ),
 );
 
-// Growfund missing or inactive: offer to install / activate it right here.
-$wpcf_gf_installed  = Growfund::is_installed();
 $wpcf_gf_needs_gf   = ! Growfund::is_active();
-$wpcf_gf_can_setup  = current_user_can( 'activate_plugins' ) && ( $wpcf_gf_installed || current_user_can( 'install_plugins' ) );
 ?>
 <div id="wpcf-gf-migration" class="wpcf-gf-migration">
 
@@ -37,32 +34,6 @@ $wpcf_gf_can_setup  = current_user_can( 'activate_plugins' ) && ( $wpcf_gf_insta
 	<?php endif; ?>
 	<?php if ( isset( $wpcf_gf_success[ $wpcf_gf_notice ] ) && ! $wpcf_gf_needs_gf ) : ?>
 		<div class="notice notice-success inline"><p><?php echo esc_html( $wpcf_gf_success[ $wpcf_gf_notice ] ); ?></p></div>
-	<?php endif; ?>
-
-	<?php if ( $wpcf_gf_needs_gf ) : ?>
-		<div class="notice notice-warning inline wpcf-gf-setup">
-			<p>
-				<strong>
-					<?php
-					echo esc_html(
-						$wpcf_gf_installed
-							? __( 'Growfund is installed but not active.', 'wp-crowdfunding' )
-							: __( 'Growfund is not installed.', 'wp-crowdfunding' )
-					);
-					?>
-				</strong>
-				<?php esc_html_e( 'The migration needs Growfund to be installed and active.', 'wp-crowdfunding' ); ?>
-			</p>
-			<p>
-				<?php if ( $wpcf_gf_can_setup ) : ?>
-					<a class="button button-primary" href="<?php echo esc_url( \WPCF\MigrateIntoGrowfund::setup_url() ); ?>">
-						<?php echo esc_html( $wpcf_gf_installed ? __( 'Activate Growfund', 'wp-crowdfunding' ) : __( 'Install & activate Growfund', 'wp-crowdfunding' ) ); ?>
-					</a>
-				<?php else : ?>
-					<?php esc_html_e( 'Ask a site administrator to install and activate Growfund.', 'wp-crowdfunding' ); ?>
-				<?php endif; ?>
-			</p>
-		</div>
 	<?php endif; ?>
 
 	<div class="wpcf-gf-feedback notice inline" role="status" aria-live="polite" hidden><p></p></div>

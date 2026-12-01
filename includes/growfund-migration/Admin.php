@@ -81,14 +81,14 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Admin' ) ) {
 		 * The tab appears only once "Migrate to Growfund" was clicked, a run has
 		 * started, or the migration has completed.
 		 */
-		public static function is_tab_visible() {
+		public static function is_growfund_tab_visible() {
 			return 1 === (int) get_option( self::AGREED_OPTION )
 				|| Migration::is_completed()
 				|| ! empty( get_option( Migration::STATE_OPTION ) );
 		}
 
 		public function add_tab( $tabs ) {
-			if ( ! self::is_tab_visible() ) {
+			if ( ! self::is_growfund_tab_visible() ) {
 				return $tabs;
 			}
 
@@ -108,7 +108,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Admin' ) ) {
 		}
 
 		public function enqueue() {
-			if ( ! self::is_screen() || ! self::is_tab_visible() ) {
+			if ( ! self::is_screen() || ! self::is_growfund_tab_visible() ) {
 				return;
 			}
 
