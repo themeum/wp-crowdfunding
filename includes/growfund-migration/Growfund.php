@@ -202,6 +202,26 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Growfund' ) ) {
 			return $name === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $name ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		}
 
+		/**
+		 * Whether Growfund's wallet tables exist. They are created by Growfund
+		 * core, so wallet data can be migrated without Growfund Pro.
+		 *
+		 * @return bool
+		 */
+		public static function wallet_tables_exist() {
+			static $exists = null;
+			if ( true === $exists ) {
+				return true;
+			}
+			foreach ( array( self::TABLE_WALLETS, self::TABLE_WALLET_TRANSACTIONS, self::TABLE_WITHDRAWAL_REQUESTS, self::TABLE_WITHDRAWAL_ITEMS ) as $table ) {
+				if ( ! self::table_exists( $table ) ) {
+					return false;
+				}
+			}
+			$exists = true;
+			return true;
+		}
+
 		public static function column_exists( $table, $column ) {
 			global $wpdb;
 			$name = self::table( $table );

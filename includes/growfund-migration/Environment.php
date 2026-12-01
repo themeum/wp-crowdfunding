@@ -82,18 +82,14 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Environment' ) ) {
 			}
 
 			if ( $active && Source::has_wallet_data() ) {
-				$wallet_ready = Growfund::is_pro_active() && $active
-					&& Growfund::table_exists( Growfund::TABLE_WALLETS )
-					&& Growfund::table_exists( Growfund::TABLE_WALLET_TRANSACTIONS )
-					&& Growfund::table_exists( Growfund::TABLE_WITHDRAWAL_REQUESTS )
-					&& Growfund::table_exists( Growfund::TABLE_WITHDRAWAL_ITEMS );
+				$wallet_ready = Growfund::wallet_tables_exist();
 				$checks[]     = self::check(
 					'wallet',
 					__( 'Wallet data', 'wp-crowdfunding' ),
 					$wallet_ready ? self::PASS : self::WARN,
 					$wallet_ready
-						? __( 'WP Crowdfunding Pro wallet data will be migrated to Growfund Pro.', 'wp-crowdfunding' )
-						: __( 'Wallet deposits or withdrawals exist. Activate Growfund Pro to migrate them; until then the wallet steps will need attention.', 'wp-crowdfunding' )
+						? __( 'WP Crowdfunding Pro wallet data will be migrated when Growfund Pro is available.', 'wp-crowdfunding' )
+						: __( 'Wallet deposits or withdrawals exist but Growfund\'s wallet tables are missing. Deactivate and reactivate Growfund to create them; until then the wallet steps will need attention.', 'wp-crowdfunding' )
 				);
 			}
 

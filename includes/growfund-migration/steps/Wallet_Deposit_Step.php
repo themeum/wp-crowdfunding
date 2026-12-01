@@ -1,6 +1,6 @@
 <?php
 /**
- * WP Crowdfunding Pro wallet deposits → Growfund Pro earnings and platform fees.
+ * WP Crowdfunding Pro wallet deposits → Growfund wallet earnings and platform fees.
  *
  * Only orders that actually credited a WP Crowdfunding wallet become earnings,
  * so campaigns that were paid out directly do not gain a wallet balance.
@@ -58,8 +58,8 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Wallet_Deposit_Step' ) ) {
 		}
 
 		public function process( $deposit_id ) {
-			if ( ! Growfund::is_pro_active() ) {
-				throw new \RuntimeException( esc_html__( 'Growfund Pro must be active to migrate wallets.', 'wp-crowdfunding' ) );
+			if ( ! Growfund::wallet_tables_exist() ) {
+				throw new \RuntimeException( esc_html__( 'Growfund wallet tables are missing. Deactivate and reactivate Growfund to create them.', 'wp-crowdfunding' ) );
 			}
 			if ( Id_Map::get( 'deposit', $deposit_id, 'wallet_transaction' ) ) {
 				return self::RESULT_SKIPPED;

@@ -55,10 +55,9 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Wallet_Summary_Step' ) ) {
 		public function complete() {
 			// The ledger now mirrors WP Crowdfunding exactly. Growfund Pro's one-time
 			// sync would add earnings for every backed contribution, including those
-			// that never went through a wallet, so mark it as already done.
-			if ( Growfund::is_pro_active() ) {
-				\Growfund\Supports\Option::update( Growfund::OPTION_WALLET_SYNCED, true );
-			}
+			// that never went through a wallet, so mark it as already done — even
+			// when Pro is not active yet, so activating it later does not re-sync.
+			\Growfund\Supports\Option::update( Growfund::OPTION_WALLET_SYNCED, true );
 			return true;
 		}
 	}

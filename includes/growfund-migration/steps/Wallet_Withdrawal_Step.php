@@ -1,6 +1,6 @@
 <?php
 /**
- * WP Crowdfunding Pro withdrawal requests → Growfund Pro withdrawal requests.
+ * WP Crowdfunding Pro withdrawal requests → Growfund withdrawal requests.
  *
  * @package WPCF\Growfund_Migration
  */
@@ -57,8 +57,8 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Wallet_Withdrawal_Step' ) )
 		}
 
 		public function process( $withdraw_id ) {
-			if ( ! Growfund::is_pro_active() ) {
-				throw new \RuntimeException( esc_html__( 'Growfund Pro must be active to migrate wallets.', 'wp-crowdfunding' ) );
+			if ( ! Growfund::wallet_tables_exist() ) {
+				throw new \RuntimeException( esc_html__( 'Growfund wallet tables are missing. Deactivate and reactivate Growfund to create them.', 'wp-crowdfunding' ) );
 			}
 			if ( Id_Map::get( 'withdrawal', $withdraw_id, 'withdrawal_request' ) ) {
 				return self::RESULT_SKIPPED;
