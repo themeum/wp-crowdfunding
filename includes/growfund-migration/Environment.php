@@ -18,6 +18,9 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Environment' ) ) {
 		const FAIL = 'fail';
 		const INFO = 'info';
 
+		/** Tables the migration writes (without prefix). */
+		const WRITTEN_TABLES = array( 'posts', 'postmeta', 'comments', 'commentmeta', 'terms', 'term_taxonomy', 'term_relationships', 'usermeta', 'options', 'woocommerce_order_items', 'woocommerce_order_itemmeta', 'wc_orders', 'wc_orders_meta', 'wc_order_addresses', 'wc_order_operational_data', 'growfund_pledges', 'growfund_donations', 'growfund_bookmarks', 'growfund_wallets', 'growfund_wallet_transactions', 'growfund_withdrawal_requests', 'growfund_withdrawal_items' );
+
 		/**
 		 * @return array<int, array{key: string, label: string, status: string, message: string}>
 		 */
@@ -36,12 +39,12 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Environment' ) ) {
 			);
 
 			if ( $wc_active ) {
-				$hpos     = wpcf_function()->is_hpos_enabled();
+				$env      = ( new \WPCF\Growfund_Migration\Orders\Order_Storage_Strategy_Resolver() )->environment();
 				$checks[] = self::check(
 					'order_storage',
 					__( 'Order storage', 'wp-crowdfunding' ),
-					self::INFO,
-					$hpos ? __( 'High-Performance Order Storage (HPOS).', 'wp-crowdfunding' ) : __( 'WordPress posts storage.', 'wp-crowdfunding' )
+					$env['error'] ? self::FAIL : self::INFO,
+					$env['error'] ? $env['error'] : $env['label'] . '.'
 				);
 			}
 
@@ -79,6 +82,20 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Environment' ) ) {
 						? sprintf( __( 'Missing: %s. Update Growfund, then deactivate and reactivate it to create its tables.', 'wp-crowdfunding' ), implode( ', ', $missing ) )
 						: __( 'All required tables are present.', 'wp-crowdfunding' )
 				);
+			}
+
+			if ( $active ) {
+				// Batches are committed atomically only on transactional tables.
+				$plain = \WPCF\Growfund_Migration\Core\Schema::non_transactional( self::WRITTEN_TABLES );
+				if ( $plain ) {
+					$checks[] = self::check(
+						'transactions',
+						__( 'Database engine', 'wp-crowdfunding' ),
+						self::WARN,
+						/* translators: %s: list of tables */
+						sprintf( __( 'These tables do not support transactions, so an interrupted batch cannot be rolled back on them: %s. Back up the database before migrating.', 'wp-crowdfunding' ), implode( ', ', $plain ) )
+					);
+				}
 			}
 
 			if ( $active && Source::has_wallet_data() ) {
@@ -121,7 +138,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Environment' ) ) {
 			if ( ! Growfund::table_exists( $table ) ) {
 				return 0;
 			}
-			return Growfund::query()->table( $table )->count();
+			return (int) \WPCF\Growfund_Migration\Core\Db::scalar( 'SELECT COUNT(*) FROM ' . \WPCF\Growfund_Migration\Core\Db::table( $table ) );
 		}
 
 		protected static function check( $key, $label, $status, $message ) {

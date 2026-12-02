@@ -52,7 +52,7 @@ if ( ! function_exists( 'wpcf_asset_version' ) ) {
 		if ( 'development' === WPCF_ENV ) {
 			$file = WPCF_DIR_PATH . ltrim( $relative_path, '/' );
 			if ( file_exists( $file ) ) {
-				return (string) filemtime( $file );
+				return (string) @filemtime( $file );
 			}
 		}
 		return WPCF_VERSION;

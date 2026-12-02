@@ -177,7 +177,7 @@ if ( ! class_exists( 'MigrateIntoGrowfund' ) ) {
             $last_checked = (int) $last_check_info['last_checked'] ?? 0;
 
             // A run that was started (and not completed) is always offered, so it can be continued.
-            $has_run = ! empty( get_option( \WPCF\Growfund_Migration\Migration::STATE_OPTION ) );
+            $has_run = \WPCF\Growfund_Migration\Migration::has_run();
 
             if ( ! $has_run && !empty( $last_checked ) && $last_checked > ( time() - $twelve_hour ) ) {
                 return '';
@@ -292,7 +292,7 @@ if ( ! class_exists( 'MigrateIntoGrowfund' ) ) {
                     </div>
                 </div>
 
-                <div id="wpcf-migration-mode-modal" class="wpcf-migration-modal" role="dialog" aria-modal="true" aria-labelledby="<?php echo $has_run ? 'wpcf-gf-migrate-title' : 'wpcf-migration-mode-title'; ?>" data-has-run="<?php echo $has_run ? '1' : '0'; ?>" hidden>
+                <div id="wpcf-migration-mode-modal" class="wpcf-migration-modal" role="dialog" aria-modal="true" aria-labelledby="<?php echo $has_run ? 'wpcf-gf-migrate-title' : 'wpcf-migration-mode-title'; ?>" data-has-run="<?php echo $has_run ? '1' : '0'; ?>" data-erase-url="<?php echo esc_url( \WPCF\Growfund_Migration\EraseCrowdfundingData::url() ); ?>" hidden>
                     <div class="wpcf-migration-modal-backdrop"></div>
                     <div class="wpcf-migration-modal-dialog">
                         <?php // View 1: choose the mode (first run only). ?>

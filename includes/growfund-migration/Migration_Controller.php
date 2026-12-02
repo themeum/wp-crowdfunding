@@ -24,6 +24,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration_Controller' ) ) {
 				'wp_ajax_wpcf_gf_migration_pause'        => 'migration_pause',
 				'wp_ajax_wpcf_gf_migration_batch'        => 'migration_batch',
 				'wp_ajax_wpcf_gf_migration_retry'        => 'migration_retry',
+				'wp_ajax_wpcf_gf_migration_sync'         => 'migration_sync',
 				'wp_ajax_wpcf_gf_removal_status'         => 'removal_status',
 				'wp_ajax_wpcf_gf_removal_start'          => 'removal_start',
 				'wp_ajax_wpcf_gf_removal_batch'          => 'removal_batch',
@@ -124,6 +125,13 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration_Controller' ) ) {
 			$this->authorize();
 			$migration = new Migration();
 			$this->respond( $migration->retry_failed(), array( $migration, 'status' ) );
+		}
+
+		/** "Sync new data": bring over what was added after the migration completed. */
+		public function migration_sync() {
+			$this->authorize();
+			$migration = new Migration();
+			$this->respond( $migration->sync(), array( $migration, 'status' ) );
 		}
 
 		/* ---------- Removal ---------- */

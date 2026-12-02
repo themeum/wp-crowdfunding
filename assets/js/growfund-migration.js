@@ -3,7 +3,8 @@
  *
  * Two parts, each active only when its markup is on the page:
  *  - #wpcf-gf-migration: progress view of the admin notice modal (migration);
- *  - #wpcf-gf-removal: Crowdfunding → Settings → Growfund Migration (removal).
+ *  - #wpcf-gf-removal: Crowdfunding → Settings → Erase Data (sync of data
+ *    added after the migration, then removal of the original data).
  *
  * Drives the batch loop: each request processes one batch on the server and
  * returns the progress; the next request continues from the stored cursor.
@@ -20,11 +21,14 @@ jQuery(function ($) {
 		return;
 	}
 
+	var $syncRoot = $removalRoot.find('[data-role="sync"]');
 	var $roots = $root.add($removalRoot);
-	var scopes = { migration: $root, removal: $removalRoot };
+	// "sync" drives the same server job as "migration" (it is the migration
+	// continuing after completion), from the Erase Data tab.
+	var scopes = { migration: $root, removal: $removalRoot, sync: $syncRoot };
 
 	var i18n = config.i18n;
-	var loops = { migration: false, removal: false };
+	var loops = { migration: false, removal: false, sync: false };
 	var BUSY_DELAY = 3000;
 	var ERROR_DELAY = 5000;
 	var MAX_ERRORS_IN_A_ROW = 5;
@@ -40,7 +44,7 @@ jQuery(function ($) {
 
 	// job: 'migration' or 'removal', i.e. which part shows the message.
 	function feedback(job, message, type) {
-		var $box = scopes[job].find('.wpcf-gf-feedback');
+		var $box = scopes[job].find('.wpcf-gf-feedback').first();
 		if (!message) {
 			$box.attr('hidden', true);
 			return;
@@ -116,24 +120,25 @@ jQuery(function ($) {
 	// The button whose request is in flight, and per job the button that
 	// started the batch loop; both show a spinner.
 	var requestButton = null;
-	var loopButton = { migration: null, removal: null };
+	var loopButton = { migration: null, removal: null, sync: null };
 	// Loop started without a click (e.g. reopening the page mid-run).
-	var loopFallback = { migration: 'resume', removal: 'removal-start' };
+	var loopFallback = { migration: 'resume', removal: 'removal-start', sync: 'sync-resume' };
 
 	function isBusy() {
-		return pending > 0 || loops.migration || loops.removal;
+		return pending > 0 || loops.migration || loops.removal || loops.sync;
 	}
 
 	function applyBusy() {
 		var busy = isBusy();
 		// Pause must stay usable while the migration loop runs, or it could never be paused.
-		var pauseAllowed = loops.migration && pending === 0;
+		var pauseAllowed = (loops.migration || loops.sync) && pending === 0;
 		var $buttons = $roots.find('button[data-action]');
 
 		$roots.toggleClass('is-busy', busy).attr('aria-busy', busy ? 'true' : 'false');
 		$buttons.each(function () {
 			var $btn = $(this);
-			var exempt = $btn.data('action') === 'pause' && pauseAllowed;
+			var action = $btn.data('action');
+			var exempt = (action === 'pause' || action === 'sync-pause') && pauseAllowed;
 			$btn.prop('disabled', !!$btn.data('wpcfDisabled') || (busy && !exempt));
 		});
 
@@ -229,11 +234,47 @@ jQuery(function ($) {
 		});
 		show($verify, status === 'completed');
 		show($root.find('[data-role="completed-next"]'), status === 'completed');
-		// Read by migrate-to-growfund.js: closing the modal then reloads the page.
+		// Read by migrate-to-growfund.js to decide what closing the modal does.
 		$root.attr('data-completed', status === 'completed' ? '1' : '0');
+		$root.attr('data-status', status);
+		// The modal cannot be closed while the migration runs; pause it first.
+		$root.find('[data-modal-close]').prop('disabled', running);
 
 		if (running && !loops.migration) {
 			runLoop('migration');
+		}
+	}
+
+	/* ---------- Sync (after the migration completed) ---------- */
+
+	function renderSync(state) {
+		if (!state || !$syncRoot.length) {
+			return;
+		}
+		var status = state.status;
+		var running = status === 'running';
+		var syncing = !!state.syncing;
+
+		$syncRoot.find('[data-role="sync-status"]').text(statusLabel(status));
+		var pendingText = '';
+		if (!syncing) {
+			pendingText = state.pending_sync > 0 ? i18n.pendingSync.replace('%d', state.pending_sync) : i18n.upToDate;
+		}
+		$syncRoot.find('[data-role="sync-pending"]').text(pendingText);
+		renderSteps($syncRoot.find('[data-role="sync-steps"]'), syncing ? state.steps : [], i18n.synced);
+		renderErrors($syncRoot.find('[data-role="sync-errors"]'), syncing ? state.errors : []);
+
+		var buttonStates = state.actions || {};
+		$.each({ sync: 'sync', resume: 'sync-resume', pause: 'sync-pause', retry: 'sync-retry' }, function (name, action) {
+			var button = buttonStates[name] || {};
+			var $btn = $syncRoot.find('[data-action="' + action + '"]');
+			show($btn, !!button.visible);
+			setDisabled($btn, !button.enabled);
+		});
+		applyBusy();
+
+		if (running && !loops.sync) {
+			runLoop('sync');
 		}
 	}
 
@@ -258,7 +299,12 @@ jQuery(function ($) {
 		show($section.find('[data-role="removal-locked"]'), !state.available && !state.completed);
 		show($section.find('[data-role="removal-form"]'), canStart);
 		show($section.find('[data-action="removal-start"]'), canStart || running);
-		show($section.find('[data-action="deactivate"]'), !!state.completed);
+
+		// Once the data is removed, only "Deactivate WP Crowdfunding" is left.
+		var removed = !!state.completed;
+		show($syncRoot, !removed);
+		show($section, !removed);
+		show($removalRoot.find('[data-role="removal-done"]'), removed);
 		updateRemovalButton();
 
 		if (running && !loops.removal) {
@@ -278,7 +324,8 @@ jQuery(function ($) {
 
 	var actions = {
 		migration: { batch: 'wpcf_gf_migration_batch', render: renderMigration },
-		removal: { batch: 'wpcf_gf_removal_batch', render: renderRemoval }
+		removal: { batch: 'wpcf_gf_removal_batch', render: renderRemoval },
+		sync: { batch: 'wpcf_gf_migration_batch', render: renderSync }
 	};
 
 	function runLoop(job) {
@@ -351,8 +398,19 @@ jQuery(function ($) {
 		}));
 	}
 
+	function refreshSync() {
+		if (!$syncRoot.length) {
+			return $.Deferred().resolve().promise();
+		}
+		return track(post('wpcf_gf_migration_status').done(function (r) {
+			if (r && r.data) {
+				renderSync(r.data.state);
+			}
+		}));
+	}
+
 	function refreshAll() {
-		return $.when(refreshMigration(), refreshRemoval());
+		return $.when(refreshMigration(), refreshSync(), refreshRemoval());
 	}
 
 	function simple(action, data, job, $btn) {
@@ -449,6 +507,23 @@ jQuery(function ($) {
 		simple('wpcf_gf_migration_retry', {}, 'migration', $(this)).always(refreshAll);
 	});
 
+	$syncRoot.on('click', '[data-action="sync"]', function (e) {
+		e.preventDefault();
+		simple('wpcf_gf_migration_sync', {}, 'sync', $(this)).always(refreshRemoval);
+	});
+	$syncRoot.on('click', '[data-action="sync-resume"]', function (e) {
+		e.preventDefault();
+		simple('wpcf_gf_migration_resume', {}, 'sync', $(this));
+	});
+	$syncRoot.on('click', '[data-action="sync-pause"]', function (e) {
+		e.preventDefault();
+		simple('wpcf_gf_migration_pause', {}, 'sync', $(this));
+	});
+	$syncRoot.on('click', '[data-action="sync-retry"]', function (e) {
+		e.preventDefault();
+		simple('wpcf_gf_migration_retry', {}, 'sync', $(this)).always(refreshAll);
+	});
+
 	$removalRoot.on('change keyup', '[data-role="removal-ack"], [data-role="removal-confirm"]', updateRemovalButton);
 	$removalRoot.on('click', '[data-action="removal-start"]', function (e) {
 		e.preventDefault();
@@ -479,5 +554,6 @@ jQuery(function ($) {
 	});
 
 	// The settings tab loads its state right away; the modal loads it when opened.
+	refreshSync();
 	refreshRemoval();
 });

@@ -56,8 +56,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\EraseCrowdfundingData' ) ) {
 		 */
 		public static function is_growfund_tab_visible() {
 			return 1 === (int) get_option( self::AGREED_OPTION )
-				|| Migration::is_completed()
-				|| ! empty( get_option( Migration::STATE_OPTION ) );
+				|| Migration::has_run();
 		}
 
 		public function add_tab( $tabs ) {
@@ -138,6 +137,10 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\EraseCrowdfundingData' ) ) {
 					'removed'           => __( 'removed', 'wp-crowdfunding' ),
 					'skipped'           => __( 'skipped', 'wp-crowdfunding' ),
 					'failed'            => __( 'failed', 'wp-crowdfunding' ),
+					/* translators: %d: number of records */
+					'pendingSync'       => __( '(%d new records to sync)', 'wp-crowdfunding' ),
+					'upToDate'          => __( '(up to date)', 'wp-crowdfunding' ),
+					'synced'            => __( 'synced', 'wp-crowdfunding' ),
 				),
 			);
 		}

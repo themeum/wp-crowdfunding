@@ -1,10 +1,13 @@
 <?php
 /**
- * Crowdfunding products → Growfund campaigns (with categories, tags,
- * rewards, reward items and campaign updates).
+ * Crowdfunding products → Growfund campaigns, with their categories, tags,
+ * rewards, reward items and campaign updates; campaign authors become
+ * Growfund fundraisers.
  *
- * The product is only read. A new growfund_campaign post is created and the
- * pair is recorded in the ID map.
+ * Per batch of products, independent of its size: 2 source reads (posts,
+ * meta) + term reads, then one bulk INSERT per destination post type, one
+ * bulk meta INSERT, one term relationship INSERT, the ID map rows and the
+ * fundraiser role/meta writes. The products are only read.
  *
  * @package WPCF\Growfund_Migration
  */
@@ -20,28 +23,38 @@ use Growfund\Constants\Reward\RewardType;
 use Growfund\Constants\Reward\TimeLimitType;
 use Growfund\Constants\RewardItem\RewardItemType;
 use Growfund\Constants\Status\CampaignStatus;
+use Growfund\Constants\Status\FundraiserStatus;
 use Growfund\DTO\Campaign\UpdateCampaignDTO;
 use Growfund\DTO\CampaignPost\CampaignPostDTO;
+use Growfund\DTO\Pledge\PledgeRewardDTO;
 use Growfund\DTO\RewardDTO;
-use Growfund\DTO\RewardItemDTO;
+use Growfund\DTO\RewardItemWithQuantityDTO;
 use Growfund\PostTypes\Campaign;
 use Growfund\PostTypes\CampaignPost;
 use Growfund\PostTypes\Reward;
 use Growfund\PostTypes\RewardItem;
 use Growfund\Supports\Location;
-use Growfund\Supports\PostMeta;
 use Growfund\Taxonomies\Category;
 use Growfund\Taxonomies\Tag;
+use WPCF\Growfund_Migration\Core\Abstract_Step;
+use WPCF\Growfund_Migration\Core\Batch_Result;
+use WPCF\Growfund_Migration\Core\Context;
+use WPCF\Growfund_Migration\Core\Db;
+use WPCF\Growfund_Migration\Core\Id_Map;
 use WPCF\Growfund_Migration\Growfund;
-use WPCF\Growfund_Migration\Id_Map;
 use WPCF\Growfund_Migration\Source;
-use WPCF\Growfund_Migration\Users;
+use WPCF\Growfund_Migration\Writers\Meta_Writer;
+use WPCF\Growfund_Migration\Writers\Post_Writer;
+use WPCF\Growfund_Migration\Writers\Term_Writer;
+use WPCF\Growfund_Migration\Writers\User_Writer;
 
 defined( 'ABSPATH' ) || exit;
 
 if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Campaign_Step' ) ) {
 
 	class Campaign_Step extends Abstract_Step {
+
+		const SOURCE_KEY = '_wpcf_source_id';
 
 		public function key() {
 			return 'campaigns';
@@ -52,95 +65,185 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Campaign_Step' ) ) {
 		}
 
 		public function batch_size() {
-			return 10;
+			return 50;
 		}
 
 		public function count_total() {
 			return Source::count_campaigns();
 		}
 
-		public function fetch_ids( $cursor, $limit ) {
+		public function next_ids( $cursor, $limit ) {
 			return Source::campaign_ids( $cursor, $limit );
 		}
 
-		public function map_keys() {
-			return array( 'campaign', 'campaign' );
+		public function tables() {
+			return array( 'posts', 'postmeta', 'terms', 'term_taxonomy', 'term_relationships', 'usermeta' );
 		}
 
-		public function count_migrated() {
-			return Id_Map::count( 'campaign', 'campaign' );
+		public function map_entity() {
+			return Id_Map::CAMPAIGN;
 		}
 
-		public function process( $product_id ) {
-			if ( Id_Map::get( 'campaign', $product_id, 'campaign' ) ) {
-				return self::RESULT_SKIPPED;
+		public function process( array $ids ) {
+			$result = new Batch_Result();
+			// Already in Growfund (a sync run, or a retry after a lost response).
+			$done = Id_Map::targets( Id_Map::CAMPAIGN, $ids );
+			if ( $done ) {
+				$result->skipped( count( $done ) );
+				$ids = array_values( array_diff( $ids, array_keys( $done ) ) );
+				if ( ! $ids ) {
+					return $result;
+				}
+			}
+			$products = Source::posts( $ids );
+			$meta     = Source::post_meta( $ids, Source::CAMPAIGN_META );
+			$donation = $this->ctx->is_donation_mode();
+
+			/* 1. Transform. */
+			$campaigns = array();
+			foreach ( $ids as $id ) {
+				$product = isset( $products[ $id ] ) ? $products[ $id ] : null;
+				if ( ! $product || 'product' !== $product->post_type ) {
+					$result->skipped();
+					continue;
+				}
+				$m      = isset( $meta[ $id ] ) ? $meta[ $id ] : array();
+				$status = $this->status( $product, $m );
+				$campaigns[ $id ] = array(
+					'product' => $product,
+					'meta'    => $m,
+					'dto'     => $this->campaign_dto( $product, $m, $status ),
+				);
+			}
+			if ( ! $campaigns ) {
+				return $result;
 			}
 
-			$product = get_post( $product_id );
-			if ( ! $product || 'product' !== $product->post_type ) {
-				return self::RESULT_SKIPPED;
+			/* 2. Campaign posts. */
+			$wanted = array();
+			foreach ( $campaigns as $id => $c ) {
+				$wanted[ $id ] = array( (string) $c['product']->post_name, 0 );
+			}
+			$slugs = Post_Writer::unique_slugs( Campaign::NAME, $wanted, true );
+
+			$posts = array();
+			foreach ( $campaigns as $id => $c ) {
+				$product      = $c['product'];
+				$dto          = $c['dto'];
+				$posts[ $id ] = array(
+					'post_type'      => Campaign::NAME,
+					'post_title'     => $dto->title,
+					'post_name'      => $slugs[ $id ],
+					'post_content'   => $dto->description,
+					'post_status'    => $this->post_status( $product, $dto->status ),
+					'post_author'    => (int) $product->post_author,
+					'post_date'      => $product->post_date,
+					'post_date_gmt'  => $product->post_date_gmt,
+					'comment_status' => 'open',
+					'ping_status'    => 'closed',
+				);
+			}
+			$campaign_ids = Post_Writer::insert( $this->ctx, $posts );
+
+			$post_meta = array();
+			$map       = array();
+			foreach ( $campaigns as $id => $c ) {
+				$campaign_id = $campaign_ids[ $id ];
+				$dto         = $c['dto'];
+				$dto->id     = $campaign_id;
+				$post_meta[] = array( $campaign_id, self::SOURCE_KEY, $id );
+				foreach ( $this->filled_meta( $dto ) as $key => $value ) {
+					$post_meta[] = array( $campaign_id, Growfund::key( $key ), $value );
+				}
+				// Not part of UpdateCampaignDTO; Growfund keeps it as its own flag.
+				if ( CampaignStatus::COMPLETED === $dto->status ) {
+					$post_meta[] = array( $campaign_id, Growfund::key( 'is_ended' ), true );
+				}
+				$map[] = array( $id, 0, $campaign_id );
 			}
 
-			$status    = $this->status( $product );
-			$author_id = (int) $product->post_author;
-			$dto       = $this->campaign_dto( $product, $status, $author_id );
+			/* 3. Rewards (pledge mode) and campaign updates. */
+			$reward_map = $donation ? array() : $this->rewards( $campaigns, $campaign_ids, $post_meta );
+			$this->updates( $campaigns, $campaign_ids, $post_meta );
 
-			// The campaign post, built from the prepared UpdateCampaignDTO.
-			$campaign_id = wp_insert_post(
-				wp_slash(
-					array(
-						'post_type'         => Campaign::NAME,
-						'post_title'        => $dto->title,
-						'post_name'         => $dto->slug,
-						'post_content'      => $dto->description,
-						'post_status'       => CampaignStatus::TRASHED === $dto->status ? 'trash' : Campaign::DEFAULT_POST_STATUS,
-						'post_author'       => $author_id,
-						'post_date'         => $product->post_date,
-						'post_date_gmt'     => $product->post_date_gmt,
-						'post_modified'     => $product->post_modified,
-						'post_modified_gmt' => $product->post_modified_gmt,
-						'comment_status'    => 'open',
-						'ping_status'       => 'closed',
-					)
-				),
-				true
-			);
+			Meta_Writer::insert( 'postmeta', $post_meta );
+			Id_Map::add( Id_Map::CAMPAIGN, $map );
+			Id_Map::add( Id_Map::REWARD, $reward_map );
 
-			if ( is_wp_error( $campaign_id ) ) {
-				throw new \RuntimeException( esc_html($campaign_id->get_error_message()) );
+			/* 4. Categories and tags. */
+			$this->terms( array_keys( $campaigns ), $campaign_ids );
+
+			/* 5. Authors become fundraisers. */
+			$authors = array();
+			foreach ( $campaigns as $c ) {
+				if ( (int) $c['product']->post_author ) {
+					$authors[] = (int) $c['product']->post_author;
+				}
 			}
-			$campaign_id = (int) $campaign_id;
-			$dto->id     = $campaign_id;
+			self::make_fundraisers( $this->ctx, $authors );
 
-			add_post_meta( $campaign_id, '_wpcf_source_id', $product_id, true );
-			Id_Map::add( 'campaign', $product_id, 'campaign', $campaign_id );
-
-			PostMeta::update_many( $campaign_id, $this->filled_meta( $dto ) );
-
-			// Not part of UpdateCampaignDTO; Growfund keeps it as its own meta flag.
-			if ( CampaignStatus::COMPLETED === $dto->status ) {
-				PostMeta::update( $campaign_id, 'is_ended', true );
-			}
-
-			$this->copy_terms( $product_id, $campaign_id );
-
-			if ( ! $this->is_donation_mode() ) {
-				$this->create_rewards( $product_id, $campaign_id, $author_id );
-			}
-
-			$this->create_updates( $product_id, $campaign_id, $author_id );
-
-			if ( $author_id ) {
-				Users::make_fundraiser( $author_id );
-			}
-
-			return self::RESULT_MIGRATED;
+			$result->migrated( count( $campaigns ) );
+			return $result;
 		}
 
 		/**
-		 * Growfund campaign status (stored in meta, not in post_status).
+		 * Give users the fundraiser role (admins keep theirs) and an active
+		 * fundraiser status where they have none.
+		 *
+		 * @param Context $ctx      Context.
+		 * @param int[]   $user_ids User IDs.
+		 * @return void
 		 */
-		protected function status( \WP_Post $product ) {
+		public static function make_fundraisers( Context $ctx, array $user_ids ) {
+			$existing = User_Writer::existing( $user_ids );
+			if ( ! $existing ) {
+				return;
+			}
+			$caps    = User_Writer::caps( $ctx, array_keys( $existing ) );
+			$outcome = User_Writer::add_role( $ctx, $caps, Growfund::ROLE_FUNDRAISER, array( \Growfund\Constants\UserTypes\Admin::ROLE ) );
+			$meta    = array();
+			foreach ( $outcome as $user_id => $what ) {
+				if ( User_Writer::OUTCOME_BLOCKED !== $what ) {
+					$meta[ $user_id ] = array( 'status' => FundraiserStatus::ACTIVE );
+				}
+			}
+			User_Writer::fill_meta( $meta );
+		}
+
+		/**
+		 * Whether the product is scheduled: WordPress' "future" status, or a
+		 * publish date that has not come yet.
+		 */
+		protected function is_future( $product ) {
+			if ( 'future' === $product->post_status ) {
+				return true;
+			}
+			$date = (string) $product->post_date_gmt;
+			return 'publish' === $product->post_status && '' !== $date && '0000-00-00 00:00:00' !== $date && strtotime( $date . ' UTC' ) > time();
+		}
+
+		/**
+		 * The campaign's post_status: trash for trashed products, draft for
+		 * future-dated ones (never "future", which would need a publish cron),
+		 * Growfund's default otherwise.
+		 */
+		protected function post_status( $product, $status ) {
+			if ( CampaignStatus::TRASHED === $status ) {
+				return 'trash';
+			}
+			if ( $this->is_future( $product ) ) {
+				return 'draft';
+			}
+			return Campaign::DEFAULT_POST_STATUS;
+		}
+
+		/**
+		 * Growfund campaign status (kept in meta).
+		 */
+		protected function status( $product, array $meta ) {
+			if ( $this->is_future( $product ) ) {
+				return CampaignStatus::DRAFT;
+			}
 			switch ( $product->post_status ) {
 				case 'publish':
 					$status = CampaignStatus::PUBLISHED;
@@ -153,43 +256,44 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Campaign_Step' ) ) {
 				default:
 					return CampaignStatus::DRAFT;
 			}
-
-			$end = get_post_meta( $product->ID, '_nf_duration_end', true );
-			if ( CampaignStatus::PUBLISHED === $status && ! empty( $end ) && strtotime( $end ) && strtotime( $end ) < time() ) {
+			$end = self::end_date( $meta );
+			if ( CampaignStatus::PUBLISHED === $status && null !== $end && strtotime( $end ) < time() ) {
 				return CampaignStatus::COMPLETED;
 			}
 			return $status;
 		}
 
 		/**
-		 * The campaign, prepared as Growfund's UpdateCampaignDTO.
+		 * The campaign, prepared as Growfund's UpdateCampaignDTO (the same shape
+		 * CampaignService::update() stores).
 		 *
 		 * @return UpdateCampaignDTO
 		 */
-		protected function campaign_dto( \WP_Post $product, $status, $author_id ) {
-			$id = $product->ID;
+		protected function campaign_dto( $product, array $meta, $status ) {
+			$get = function ( $key ) use ( $meta ) {
+				return isset( $meta[ $key ] ) ? (string) $meta[ $key ] : '';
+			};
 
-			$images = array_filter( array_map( 'absint', explode( ',', (string) get_post_meta( $id, '_product_image_gallery', true ) ) ) );
-			$thumb  = (int) get_post_thumbnail_id( $id );
+			$images = array_filter( array_map( 'absint', explode( ',', $get( '_product_image_gallery' ) ) ) );
+			$thumb  = (int) $get( '_thumbnail_id' );
 			if ( $thumb ) {
 				array_unshift( $images, $thumb );
 			}
 			$images = array_values( array_unique( $images ) );
 
-			$video = (string) get_post_meta( $id, 'wpneo_funding_video', true );
-
-			$start = (string) get_post_meta( $id, '_nf_duration_start', true );
+			$video = $get( 'wpneo_funding_video' );
+			$start = $get( '_nf_duration_start' );
 			$start = ( '' !== $start && strtotime( $start ) ) ? $start : $product->post_date_gmt;
-			$end   = (string) get_post_meta( $id, '_nf_duration_end', true );
-
-			$min = Growfund::cents( get_post_meta( $id, 'wpneo_funding_minimum_price', true ) );
-			$max = Growfund::cents( get_post_meta( $id, 'wpneo_funding_maximum_price', true ) );
+			$end   = self::end_date( $meta );
+			$min   = Growfund::cents( $get( 'wpneo_funding_minimum_price' ) );
+			$max   = Growfund::cents( $get( 'wpneo_funding_maximum_price' ) );
+			$goal  = Growfund::cents( $get( '_nf_funding_goal' ) );
 
 			$data = array(
 				'title'                  => $product->post_title,
 				'slug'                   => $product->post_name,
 				'description'            => '' !== trim( (string) $product->post_excerpt ) ? wpautop( $product->post_excerpt ) : wpautop( $product->post_content ),
-				'fundraiser_id'          => $author_id,
+				'fundraiser_id'          => (int) $product->post_author,
 				'story'                  => wpautop( $product->post_content ),
 				'images'                 => $images,
 				'video'                  => '' !== $video ? array(
@@ -198,19 +302,21 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Campaign_Step' ) ) {
 				) : null,
 				'is_featured'            => false,
 				'start_date'             => Growfund::sql_date( $start ),
-				'end_date'               => ( '' !== $end && strtotime( $end ) ) ? Growfund::sql_date( $end ) : null,
-				'location'               => (string) get_post_meta( $id, '_nf_location', true ),
-				'show_collaborator_list' => filter_var( get_post_meta( $id, 'wpneo_show_contributor_table', true ), FILTER_VALIDATE_BOOLEAN ),
+				'end_date'               => null !== $end ? Growfund::sql_date( $end ) : null,
+				'location'               => $get( '_nf_location' ),
+				'show_collaborator_list' => filter_var( $get( 'wpneo_show_contributor_table' ), FILTER_VALIDATE_BOOLEAN ),
 				'status'                 => $status,
-				'has_goal'               => true,
+				'has_goal'               => $goal > 0,
 				'goal_type'              => GoalType::RAISED_AMOUNT,
-				'goal_amount'            => Growfund::cents( get_post_meta( $id, '_nf_funding_goal', true ) ),
-				'reaching_action'        => ReachingAction::CLOSE,
+				'goal_amount'            => $goal,
+				// "Never end" keeps taking contributions after the goal; every other
+				// WP Crowdfunding end method stops once the goal is reached.
+				'reaching_action'        => 'never_end' === $get( 'wpneo_campaign_end_method' ) ? ReachingAction::CONTINUE : ReachingAction::CLOSE,
 			);
 
-			if ( $this->is_donation_mode() ) {
-				$options  = array_values( array_filter( array_map( 'trim', explode( ',', (string) get_post_meta( $id, 'wpcf_predefined_pledge_amount', true ) ) ), 'strlen' ) );
-				$suggest  = array();
+			if ( $this->ctx->is_donation_mode() ) {
+				$options = array_values( array_filter( array_map( 'trim', explode( ',', $get( 'wpcf_predefined_pledge_amount' ) ) ), 'strlen' ) );
+				$suggest = array();
 				foreach ( $options as $index => $amount ) {
 					$suggest[] = array(
 						'amount'     => Growfund::cents( $amount ),
@@ -218,14 +324,15 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Campaign_Step' ) ) {
 					);
 				}
 				$data['suggested_options']     = $suggest;
-				$data['allow_custom_donation'] = ! empty( $min ) && ! empty( $max );
+				// WP Crowdfunding always accepted a typed amount.
+				$data['allow_custom_donation'] = true;
 				$data['suggested_option_type'] = SuggestedOptionType::AMOUNT_ONLY;
 				$data['min_donation_amount']   = $min;
 				$data['max_donation_amount']   = $max;
 				$data['has_tribute']           = false;
 			} else {
 				$data['appreciation_type']           = AppreciationType::GOODIES;
-				$data['allow_pledge_without_reward'] = ! empty( $min ) && ! empty( $max );
+				$data['allow_pledge_without_reward'] = true;
 				$data['min_pledge_amount']           = $min;
 				$data['max_pledge_amount']           = $max;
 			}
@@ -234,12 +341,8 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Campaign_Step' ) ) {
 		}
 
 		/**
-		 * The DTO's meta fields (as CampaignService::update() selects them),
-		 * leaving out the ones WP Crowdfunding has no value for so Growfund's
-		 * defaults still apply.
-		 *
-		 * @param UpdateCampaignDTO $dto Campaign.
-		 * @return array
+		 * The DTO's meta fields, leaving out those WP Crowdfunding has no value
+		 * for so Growfund's defaults still apply.
 		 */
 		protected function filled_meta( UpdateCampaignDTO $dto ) {
 			return array_filter(
@@ -250,93 +353,70 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Campaign_Step' ) ) {
 			);
 		}
 
-		protected function copy_terms( $product_id, $campaign_id ) {
-			$categories = wp_get_object_terms( $product_id, 'product_cat' );
-			if ( ! is_wp_error( $categories ) && $categories ) {
-				$term_ids = array();
-				// Parents first, so a child can be created under its new parent.
-				usort(
-					$categories,
-					function ( $a, $b ) {
-						return (int) $a->parent - (int) $b->parent;
-					}
-				);
-				$by_source = array();
-				foreach ( $categories as $category ) {
-					$parent = 0;
-					if ( $category->parent ) {
-						if ( isset( $by_source[ $category->parent ] ) ) {
-							$parent = $by_source[ $category->parent ];
-						} else {
-							$source_parent = get_term( $category->parent, 'product_cat' );
-							if ( $source_parent && ! is_wp_error( $source_parent ) ) {
-								$parent = $this->term( $source_parent->name, Category::NAME, 0 );
-							}
-						}
-					}
-					$term_id                       = $this->term( $category->name, Category::NAME, $parent );
-					$by_source[ $category->term_id ] = $term_id;
-					$term_ids[]                    = $term_id;
-				}
-				wp_set_object_terms( $campaign_id, array_values( array_unique( $term_ids ) ), Category::NAME );
-			}
-
-			$tags = wp_get_object_terms( $product_id, 'product_tag' );
-			if ( ! is_wp_error( $tags ) && $tags ) {
-				$term_ids = array();
-				foreach ( $tags as $tag ) {
-					$term_ids[] = $this->term( $tag->name, Tag::NAME, 0 );
-				}
-				wp_set_object_terms( $campaign_id, $term_ids, Tag::NAME );
-			}
-		}
-
 		/**
-		 * Find or create a Growfund term by name.
+		 * Each WP Crowdfunding reward → a Growfund reward item plus a reward.
 		 *
-		 * @throws \RuntimeException When the term cannot be created.
+		 * @param array $campaigns    Product ID => prepared campaign.
+		 * @param array $campaign_ids Product ID => campaign ID.
+		 * @param array $post_meta    Meta rows (appended to).
+		 * @return array ID map rows for the rewards.
 		 */
-		protected function term( $name, $taxonomy, $parent ) {
-			$existing = get_term_by( 'name', $name, $taxonomy );
-			if ( $existing ) {
-				return (int) $existing->term_id;
-			}
-			$created = wp_insert_term( $name, $taxonomy, array( 'parent' => (int) $parent ) );
-			if ( is_wp_error( $created ) ) {
-				$term_id = $created->get_error_data( 'term_exists' );
-				if ( $term_id ) {
-					return (int) $term_id;
+		protected function rewards( array $campaigns, array $campaign_ids, array &$post_meta ) {
+			$entries = array();
+			foreach ( $campaigns as $product_id => $c ) {
+				$raw = isset( $c['meta']['wpneo_reward'] ) ? $c['meta']['wpneo_reward'] : '';
+				foreach ( Source::rewards( $raw ) as $index => $reward ) {
+					$entries[ $product_id . ':' . $index ] = array(
+						'product_id'  => $product_id,
+						'index'       => $index,
+						'campaign_id' => $campaign_ids[ $product_id ],
+						'author'      => (int) $c['product']->post_author,
+						'reward'      => $reward,
+					);
 				}
-				throw new \RuntimeException( esc_html($created->get_error_message()) );
 			}
-			return (int) $created['term_id'];
-		}
+			if ( ! $entries ) {
+				return array();
+			}
 
-		/**
-		 * Each WP Crowdfunding reward becomes a Growfund reward item plus a
-		 * reward, each prepared as its DTO (RewardItemDTO, RewardDTO) and then
-		 * written as a post with its meta.
-		 */
-		protected function create_rewards( $product_id, $campaign_id, $author_id ) {
-			foreach ( Source::rewards( $product_id ) as $index => $reward ) {
+			// Reward items: one post type for the whole site, so their slugs are
+			// unique site-wide (like wp_unique_post_slug() for a flat post type).
+			$wanted = array();
+			foreach ( $entries as $key => $e ) {
+				$wanted[ $key ] = array( Post_Writer::slug( sprintf( 'Reward %d', $e['index'] + 1 ) ), 0 );
+			}
+			$item_slugs = Post_Writer::unique_slugs( RewardItem::NAME, $wanted, false );
+
+			$items = array();
+			foreach ( $entries as $key => $e ) {
+				$items[ $key ] = array(
+					'post_type'   => RewardItem::NAME,
+					'post_title'  => sprintf( 'Reward %d', $e['index'] + 1 ),
+					'post_name'   => $item_slugs[ $key ],
+					'post_status' => RewardItem::DEFAULT_POST_STATUS,
+					'post_author' => $e['author'],
+					'post_parent' => $e['campaign_id'],
+				);
+			}
+			$item_ids = Post_Writer::insert( $this->ctx, $items );
+
+			$rewards = array();
+			$dtos    = array();
+			foreach ( $entries as $key => $e ) {
+				$reward      = $e['reward'];
 				$image       = isset( $reward['wpneo_rewards_image_field'] ) ? absint( $reward['wpneo_rewards_image_field'] ) : 0;
 				$description = isset( $reward['wpneo_rewards_description'] ) ? (string) $reward['wpneo_rewards_description'] : '';
-				$title       = sprintf( 'Reward %d', $index + 1 );
+				$title       = sprintf( 'Reward %d', $e['index'] + 1 );
 				$limit       = isset( $reward['wpneo_rewards_item_limit'] ) ? absint( $reward['wpneo_rewards_item_limit'] ) : 0;
 
-				$item = RewardItemDTO::from_array(
-					array(
-						'title'       => $title,
-						'image'       => $image ? $image : null,
-						'campaign_id' => $campaign_id,
-						'type'        => RewardItemType::PHYSICAL,
-					)
-				);
-				$item->id = $this->insert_reward_item( $item, $author_id );
+				if ( $image ) {
+					$post_meta[] = array( $item_ids[ $key ], '_thumbnail_id', $image );
+				}
+				$post_meta[] = array( $item_ids[ $key ], Growfund::key( 'type' ), RewardItemType::PHYSICAL );
 
-				$dto = RewardDTO::from_array(
+				$dtos[ $key ] = RewardDTO::from_array(
 					array(
-						'campaign_id'             => $campaign_id,
+						'campaign_id'             => $e['campaign_id'],
 						'title'                   => $title,
 						'description'             => $description,
 						'image'                   => $image ? $image : null,
@@ -355,118 +435,183 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Campaign_Step' ) ) {
 						'allow_local_pickup'      => false,
 						'items'                   => array(
 							array(
-								'id'       => $item->id,
+								'id'       => $item_ids[ $key ],
 								'quantity' => 1,
 							),
 						),
 					)
 				);
-				$reward_id = $this->insert_reward( $dto, $author_id );
-
-				$source_key = $product_id . ':' . $index;
-				add_post_meta( $reward_id, '_wpcf_source_id', $source_key, true );
-				Id_Map::add( 'reward', $source_key, 'reward', $reward_id );
-				Id_Map::add( 'reward', $source_key, 'reward_item', $item->id );
-			}
-		}
-
-		/**
-		 * Write a RewardItemDTO as a growfund_reward_item post.
-		 *
-		 * @return int Post ID.
-		 * @throws \RuntimeException When the post cannot be created.
-		 */
-		protected function insert_reward_item( RewardItemDTO $dto, $author_id ) {
-			$post_id = $this->insert_post(
-				array(
-					'post_type'   => RewardItem::NAME,
-					'post_title'  => $dto->title,
-					'post_status' => RewardItem::DEFAULT_POST_STATUS,
-					'post_author' => (int) $author_id,
-					'post_parent' => (int) $dto->campaign_id,
-				)
-			);
-			if ( ! empty( $dto->image ) ) {
-				set_post_thumbnail( $post_id, (int) $dto->image );
-			}
-			PostMeta::add( $post_id, 'type', $dto->type );
-			return $post_id;
-		}
-
-		/**
-		 * Write a RewardDTO as a growfund_reward post; its meta is the DTO's
-		 * get_meta() (everything but the post's own fields).
-		 *
-		 * @return int Post ID.
-		 * @throws \RuntimeException When the post cannot be created.
-		 */
-		protected function insert_reward( RewardDTO $dto, $author_id ) {
-			$post_id = $this->insert_post(
-				array(
+				$rewards[ $key ] = array(
 					'post_type'    => Reward::NAME,
-					'post_title'   => $dto->title,
-					'post_content' => (string) $dto->description,
+					'post_title'   => $title,
+					// Hierarchical: unique among the campaign's rewards, which are new.
+					'post_name'    => Post_Writer::slug( $title ),
+					'post_content' => $description,
 					'post_status'  => Reward::DEFAULT_POST_STATUS,
-					'post_author'  => (int) $author_id,
-					'post_parent'  => (int) $dto->campaign_id,
-				)
+					'post_author'  => $e['author'],
+					'post_parent'  => $e['campaign_id'],
+				);
+			}
+			$names = Post_Writer::unique_slugs(
+				Reward::NAME,
+				array_map(
+					function ( $post ) {
+						return array( $post['post_name'], $post['post_parent'] );
+					},
+					$rewards
+				),
+				true,
+				array_values( $campaign_ids )
 			);
-			if ( ! empty( $dto->image ) ) {
-				set_post_thumbnail( $post_id, (int) $dto->image );
+			foreach ( $names as $key => $name ) {
+				$rewards[ $key ]['post_name'] = $name;
 			}
-			PostMeta::add_many( $post_id, $dto->get_meta() );
-			return $post_id;
-		}
+			$reward_ids = Post_Writer::insert( $this->ctx, $rewards );
 
-		/**
-		 * @throws \RuntimeException When the post cannot be created.
-		 */
-		protected function insert_post( array $post ) {
-			$post_id = wp_insert_post( wp_slash( $post ), true );
-			if ( is_wp_error( $post_id ) ) {
-				throw new \RuntimeException( esc_html($post_id->get_error_message()) );
-			}
-			return (int) $post_id;
-		}
-
-		protected function create_updates( $product_id, $campaign_id, $author_id ) {
-			$updates = Source::json( get_post_meta( $product_id, 'wpneo_campaign_updates', true ) );
-			foreach ( $updates as $index => $update ) {
-				if ( ! is_array( $update ) ) {
-					continue;
+			$map = array();
+			foreach ( $entries as $key => $e ) {
+				$reward_id = $reward_ids[ $key ];
+				$item_id   = $item_ids[ $key ];
+				$dto       = $dtos[ $key ];
+				if ( ! empty( $dto->image ) ) {
+					$post_meta[] = array( $reward_id, '_thumbnail_id', (int) $dto->image );
 				}
-				$post = CampaignPostDTO::from_array(
+				foreach ( $dto->get_meta() as $field => $value ) {
+					$post_meta[] = array( $reward_id, Growfund::key( $field ), $value );
+				}
+				$post_meta[] = array( $reward_id, self::SOURCE_KEY, $key );
+
+				// The reward_info snapshot a pledge of this reward stores, built
+				// now so the contributions step needs no reads of these posts.
+				$info  = PledgeRewardDTO::from_array(
 					array(
-						'campaign_id' => $campaign_id,
-						'title'       => isset( $update['title'] ) ? (string) $update['title'] : '',
-						'description' => isset( $update['details'] ) ? html_entity_decode( (string) $update['details'], ENT_QUOTES, 'UTF-8' ) : '',
-						'created_at'  => ! empty( $update['date'] ) && strtotime( $update['date'] ) ? Growfund::sql_date( $update['date'] ) : Growfund::now(),
+						'id'                        => (string) $reward_id,
+						'title'                     => $rewards[ $key ]['post_title'],
+						'description'               => $rewards[ $key ]['post_content'],
+						'image'                     => $dto->image ? (int) $dto->image : null,
+						'items'                     => array(
+							RewardItemWithQuantityDTO::from_array(
+								array(
+									'id'          => (string) $item_id,
+									'title'       => $items[ $key ]['post_title'],
+									'image'       => $dto->image ? (int) $dto->image : null,
+									'campaign_id' => (string) $e['campaign_id'],
+									'created_at'  => $this->ctx->now(),
+									'type'        => RewardItemType::PHYSICAL,
+									'quantity'    => 1,
+								)
+							),
+						),
+						'amount'                    => (int) $dto->amount,
+						'reward_type'               => $dto->reward_type,
+						'estimated_delivery_date'   => ! empty( $dto->estimated_delivery_date ) ? $dto->estimated_delivery_date : null,
+						'allow_local_pickup'        => false,
+						'local_pickup_instructions' => null,
 					)
 				);
-
-				$post_id = wp_insert_post(
-					wp_slash(
-						array(
-							'post_type'     => CampaignPost::NAME,
-							'post_title'    => $post->title,
-							'post_content'  => $post->description,
-							'post_status'   => CampaignPost::DEFAULT_POST_STATUS,
-							'post_author'   => $author_id,
-							'post_parent'   => (int) $post->campaign_id,
-							'post_date'     => get_date_from_gmt( $post->created_at ),
-							'post_date_gmt' => $post->created_at,
-							'ping_status'   => 'closed',
-						)
-					),
-					true
-				);
-				if ( is_wp_error( $post_id ) ) {
-					throw new \RuntimeException( esc_html($post_id->get_error_message()) );
-				}
-				$source_key = $product_id . ':' . $index;
-				add_post_meta( $post_id, '_wpcf_source_id', $source_key, true );
-				Id_Map::add( 'update', $source_key, 'campaign_post', $post_id );
+				$map[] = array( $e['product_id'], $e['index'], $reward_id, $item_id, wp_json_encode( $info->to_array() ) );
 			}
+			return $map;
+		}
+
+		/**
+		 * WP Crowdfunding campaign updates → Growfund campaign posts.
+		 */
+		protected function updates( array $campaigns, array $campaign_ids, array &$post_meta ) {
+			$posts = array();
+			$keys  = array();
+			foreach ( $campaigns as $product_id => $c ) {
+				$raw = isset( $c['meta']['wpneo_campaign_updates'] ) ? $c['meta']['wpneo_campaign_updates'] : '';
+				foreach ( Source::json( $raw ) as $index => $update ) {
+					if ( ! is_array( $update ) ) {
+						continue;
+					}
+					$dto = CampaignPostDTO::from_array(
+						array(
+							'campaign_id' => $campaign_ids[ $product_id ],
+							'title'       => isset( $update['title'] ) ? (string) $update['title'] : '',
+							'description' => isset( $update['details'] ) ? html_entity_decode( (string) $update['details'], ENT_QUOTES, 'UTF-8' ) : '',
+							'created_at'  => ! empty( $update['date'] ) && strtotime( $update['date'] ) ? Growfund::sql_date( $update['date'] ) : $this->ctx->now(),
+						)
+					);
+					$key           = $product_id . ':' . $index;
+					$keys[ $key ]  = $key;
+					$posts[ $key ] = array(
+						'post_type'     => CampaignPost::NAME,
+						'post_title'    => $dto->title,
+						'post_name'     => Post_Writer::slug( $dto->title ),
+						'post_content'  => $dto->description,
+						'post_status'   => CampaignPost::DEFAULT_POST_STATUS,
+						'post_author'   => (int) $c['product']->post_author,
+						'post_parent'   => (int) $dto->campaign_id,
+						'post_date'     => Context::to_local( $dto->created_at ),
+						'post_date_gmt' => $dto->created_at,
+						'ping_status'   => 'closed',
+					);
+				}
+			}
+			if ( ! $posts ) {
+				return;
+			}
+			$names = Post_Writer::unique_slugs(
+				CampaignPost::NAME,
+				array_map(
+					function ( $post ) {
+						return array( $post['post_name'], $post['post_parent'] );
+					},
+					$posts
+				),
+				true,
+				array_values( $campaign_ids )
+			);
+			foreach ( $names as $key => $name ) {
+				$posts[ $key ]['post_name'] = $name;
+			}
+			foreach ( Post_Writer::insert( $this->ctx, $posts ) as $key => $post_id ) {
+				$post_meta[] = array( $post_id, self::SOURCE_KEY, $key );
+			}
+		}
+
+		/**
+		 * Copy product categories and tags to the Growfund taxonomies.
+		 */
+		protected function terms( array $product_ids, array $campaign_ids ) {
+			foreach ( array(
+				'product_cat' => Category::NAME,
+				'product_tag' => Tag::NAME,
+			) as $source => $target ) {
+				$found = Term_Writer::source_terms( $product_ids, $source );
+				if ( ! $found['links'] ) {
+					continue;
+				}
+				$tt    = Term_Writer::resolve( $found['terms'], $target );
+				$links = array();
+				foreach ( $found['links'] as $product_id => $term_ids ) {
+					foreach ( $term_ids as $term_id ) {
+						if ( isset( $tt[ $term_id ] ) ) {
+							$links[ $campaign_ids[ $product_id ] ][] = $tt[ $term_id ];
+						}
+					}
+				}
+				Term_Writer::link( $links );
+			}
+		}
+
+		/**
+		 * The campaign's end date, by its WP Crowdfunding end method: "never end"
+		 * and "target goal" campaigns have none; "target date" and "goal and
+		 * date" campaigns end on their end date.
+		 *
+		 * @param array $meta Product meta.
+		 * @return string|null Raw end date, or null.
+		 */
+		public static function end_date( array $meta ) {
+			$method = isset( $meta['wpneo_campaign_end_method'] ) ? (string) $meta['wpneo_campaign_end_method'] : '';
+			if ( in_array( $method, array( 'never_end', 'target_goal' ), true ) ) {
+				return null;
+			}
+			$end = isset( $meta['_nf_duration_end'] ) ? (string) $meta['_nf_duration_end'] : '';
+			return ( '' !== $end && strtotime( $end ) ) ? $end : null;
 		}
 
 		/**
@@ -478,8 +623,46 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Campaign_Step' ) ) {
 			if ( '' === $month || '' === $year ) {
 				return null;
 			}
-			$date = \DateTime::createFromFormat( 'M Y', $month . ' ' . $year );
+			$date = \DateTime::createFromFormat( '!M Y', $month . ' ' . $year );
 			return $date ? Growfund::sql_date( $date->format( 'Y-m-t' ), true ) : null;
+		}
+
+		/**
+		 * Term counts of the Growfund taxonomies, once all campaigns are in.
+		 */
+		public function complete() {
+			Term_Writer::recount( array( Category::NAME, Tag::NAME ), Campaign::NAME );
+		}
+
+		public function validate() {
+			$problems = array();
+			$orphans  = (int) Db::scalar(
+				'SELECT COUNT(*) FROM ' . Id_Map::table() . ' m LEFT JOIN ' . Db::table( 'posts' ) . ' p ON p.ID = m.target_id AND p.post_type = :type
+				WHERE m.entity = :entity AND p.ID IS NULL',
+				array(
+					'type'   => Campaign::NAME,
+					'entity' => Id_Map::CAMPAIGN,
+				)
+			);
+			if ( $orphans ) {
+				/* translators: %d: number of campaigns */
+				$problems[] = sprintf( __( '%d migrated campaigns are missing in Growfund.', 'wp-crowdfunding' ), $orphans );
+			}
+			$progress = $this->ctx->job->step( $this->key() );
+			if ( Id_Map::count( Id_Map::CAMPAIGN ) !== (int) $progress['migrated'] ) {
+				$problems[] = __( 'The number of migrated campaigns does not match the campaigns recorded by the migration.', 'wp-crowdfunding' );
+			}
+			return $problems;
+		}
+
+		public function verification() {
+			$progress = $this->ctx->job->step( $this->key() );
+			return array(
+				'label'    => $this->label(),
+				'source'   => Source::count_campaigns(),
+				'migrated' => Id_Map::count( Id_Map::CAMPAIGN ),
+				'skipped'  => (int) $progress['skipped'],
+			);
 		}
 	}
 }

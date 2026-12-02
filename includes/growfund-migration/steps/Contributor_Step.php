@@ -4,9 +4,12 @@
  * donors (donation mode).
  *
  * Runs after the contributions step. Each registered user who made a migrated
- * contribution gets the Growfund backer/donor role (admins and fundraisers
- * keep theirs and are counted as skipped) and the profile details from their
- * latest contribution's user_info snapshot, where their profile has none.
+ * contribution gets the backer/donor role (admins and fundraisers keep theirs
+ * and are counted as skipped) and, where their profile has none, the details
+ * of their latest contribution's user_info snapshot.
+ *
+ * Per batch of users: one query for their latest contributions, one for their
+ * roles, then bulk role and meta writes.
  *
  * @package WPCF\Growfund_Migration
  */
@@ -14,11 +17,16 @@
 namespace WPCF\Growfund_Migration\Steps;
 
 use Growfund\Constants\Tables;
+use Growfund\DTO\Backer\UpdateBackerDTO;
+use Growfund\DTO\Donor\UpdateDonorDTO;
 use Growfund\DTO\Pledge\PledgeBackerDTO;
+use WPCF\Growfund_Migration\Core\Abstract_Step;
+use WPCF\Growfund_Migration\Core\Batch_Result;
+use WPCF\Growfund_Migration\Core\Db;
+use WPCF\Growfund_Migration\Core\Id_Map;
 use WPCF\Growfund_Migration\Growfund;
-use WPCF\Growfund_Migration\Id_Map;
 use WPCF\Growfund_Migration\Source;
-use WPCF\Growfund_Migration\Users;
+use WPCF\Growfund_Migration\Writers\User_Writer;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -31,86 +39,104 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Contributor_Step' ) ) {
 		}
 
 		public function label() {
-			return $this->is_donation_mode() ? __( 'Donors', 'wp-crowdfunding' ) : __( 'Backers', 'wp-crowdfunding' );
+			return $this->ctx->is_donation_mode() ? __( 'Donors', 'wp-crowdfunding' ) : __( 'Backers', 'wp-crowdfunding' );
 		}
 
-		/** Its records come from the earlier steps of the same run. */
+		/** Its records come from the contributions step. */
 		public function count_upfront() {
 			return false;
 		}
 
+		public function is_derived() {
+			return true;
+		}
+
 		public function batch_size() {
-			return 50;
+			return 300;
 		}
 
-		/**
-		 * Map target type: one row per user who became a backer/donor.
-		 */
-		protected function target_type() {
-			return $this->is_donation_mode() ? 'donor' : 'backer';
+		public function tables() {
+			return array( 'usermeta' );
 		}
 
-		/**
-		 * Migrated contributions (pledges or donations, by mode) that have a user.
-		 *
-		 * @return \Growfund\QueryBuilder
-		 */
-		protected function contributions_query() {
-			$table = $this->is_donation_mode() ? Tables::DONATIONS : Tables::PLEDGES;
-			return Growfund::query()->table( $table . ' as c' )
-				->inner_join( Id_Map::TABLE . ' as m', 'm.target_id', 'c.ID' )
-				->where( 'm.source_type', 'order' )
-				->where( 'm.target_type', 'contribution' )
-				->where_not_null( 'c.user_id' );
+		protected function from() {
+			$table = $this->ctx->is_donation_mode() ? Tables::DONATIONS : Tables::PLEDGES;
+			return Db::table( $table ) . ' c INNER JOIN ' . Id_Map::table() . ' m ON m.entity = :entity AND m.target_id = c.ID WHERE c.user_id IS NOT NULL';
 		}
 
 		public function count_total() {
-			return $this->contributions_query()->count( 'DISTINCT c.user_id' );
+			return (int) Db::scalar( 'SELECT COUNT(DISTINCT c.user_id) FROM ' . $this->from(), array( 'entity' => Id_Map::CONTRIBUTION ) );
 		}
 
-		public function fetch_ids( $cursor, $limit ) {
-			$rows = $this->contributions_query()
-				->select( array( 'DISTINCT c.user_id' ) )
-				->where( 'c.user_id', '>', (int) $cursor )
-				->order_by( 'c.user_id', 'ASC' )
-				->limit( (int) $limit )
-				->get();
-			return array_map(
-				function ( $row ) {
-					return (int) $row->user_id;
-				},
-				(array) $rows
+		public function next_ids( $cursor, $limit ) {
+			return Db::int_col(
+				'SELECT DISTINCT c.user_id FROM ' . $this->from() . ' AND c.user_id > :cursor ORDER BY c.user_id ASC LIMIT ' . (int) $limit,
+				array(
+					'entity' => Id_Map::CONTRIBUTION,
+					'cursor' => (int) $cursor,
+				)
 			);
 		}
 
-		public function map_keys() {
-			return array( 'contributor', $this->target_type() );
-		}
+		public function process( array $ids ) {
+			$result   = new Batch_Result();
+			$donation = $this->ctx->is_donation_mode();
 
-		public function count_migrated() {
-			return Id_Map::count( 'contributor', $this->target_type() );
-		}
-
-		public function process( $user_id ) {
-			if ( ! get_userdata( $user_id ) ) {
-				return self::RESULT_SKIPPED;
+			$existing = User_Writer::existing( $ids );
+			$result->skipped( count( $ids ) - count( $existing ) );
+			if ( ! $existing ) {
+				return $result;
 			}
 
-			// The user's latest migrated contribution carries the freshest details.
-			$latest = $this->contributions_query()
-				->select( array( 'c.user_info' ) )
-				->where( 'c.user_id', (int) $user_id )
-				->order_by( 'c.created_at', 'DESC' )
-				->first();
-
-			$info = PledgeBackerDTO::from_array( $latest ? Source::json( $latest->user_info ) : array() );
-
-			if ( ! Users::make_contributor( $user_id, $this->is_donation_mode(), $info ) ) {
-				return self::RESULT_SKIPPED; // Admin or fundraiser: keeps their own role.
+			// Each user's latest migrated contribution (highest created_at, then ID).
+			$latest = array();
+			foreach ( Db::select(
+				'SELECT c.user_id, c.user_info, c.created_at, c.ID FROM ' . $this->from() . ' AND c.user_id IN (' . Db::id_list( array_keys( $existing ) ) . ')',
+				array( 'entity' => Id_Map::CONTRIBUTION )
+			) as $row ) {
+				$id = (int) $row->user_id;
+				if ( ! isset( $latest[ $id ] ) || array( $row->created_at, (int) $row->ID ) > array( $latest[ $id ]->created_at, (int) $latest[ $id ]->ID ) ) {
+					$latest[ $id ] = $row;
+				}
 			}
 
-			Id_Map::add( 'contributor', $user_id, $this->target_type(), $user_id );
-			return self::RESULT_MIGRATED;
+			$caps    = User_Writer::caps( $this->ctx, array_keys( $existing ) );
+			$role    = $donation ? Growfund::ROLE_DONOR : Growfund::ROLE_BACKER;
+			$outcome = User_Writer::add_role( $this->ctx, $caps, $role, array( \Growfund\Constants\UserTypes\Admin::ROLE, Growfund::ROLE_FUNDRAISER ) );
+
+			// Profile details: the fields UserService::update() stores as meta.
+			$meta = array();
+			foreach ( array_keys( $existing ) as $user_id ) {
+				$info = PledgeBackerDTO::from_array( isset( $latest[ $user_id ] ) ? Source::json( $latest[ $user_id ]->user_info ) : array() );
+				$data = $info->to_array();
+				$dto  = $donation ? UpdateDonorDTO::from_array( $data ) : UpdateBackerDTO::from_array( $data );
+				$meta[ $user_id ] = array_filter(
+					$dto->get_meta( array( 'username' ) ),
+					function ( $value ) {
+						return null !== $value;
+					}
+				);
+			}
+			User_Writer::fill_meta( $meta );
+
+			foreach ( $outcome as $what ) {
+				if ( User_Writer::OUTCOME_BLOCKED === $what ) {
+					$result->skipped();
+				} else {
+					$result->migrated();
+				}
+			}
+			return $result;
+		}
+
+		public function verification() {
+			$progress = $this->ctx->job->step( $this->key() );
+			return array(
+				'label'    => $this->label(),
+				'source'   => (int) $progress['total'],
+				'migrated' => (int) $progress['migrated'],
+				'skipped'  => (int) $progress['skipped'],
+			);
 		}
 	}
 }

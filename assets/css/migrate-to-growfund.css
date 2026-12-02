@@ -326,6 +326,10 @@
 .wpcf-migration-modal .wpcf-migration-cancel-btn {
     width: auto;
 }
+.wpcf-migration-modal .wpcf-migration-cancel-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
 body.wpcf-migration-modal-open {
     overflow: hidden;
 }
@@ -449,6 +453,10 @@ body.wpcf-migration-modal-open {
 }
 .wpcf-gf-actions .button {
     margin-right: 6px;
+}
+/* WP admin's .button sets display, which would override the hidden attribute. */
+.wpcf-gf-migration [hidden] {
+    display: none !important;
 }
 .wpcf-gf-actions .button.is-loading::before {
     content: "";

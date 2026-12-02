@@ -2,17 +2,25 @@
 /**
  * Loved campaigns (user meta loved_campaign_ids) → Growfund bookmarks.
  *
+ * The step walks the usermeta rows; each row (one user's list) is one unit:
+ * migrated when its bookmarks were written, skipped when it has none to
+ * migrate (no such user, no crowdfunding products), failed when a loved
+ * campaign is not in Growfund yet. Per batch: the rows, one user existence
+ * query, one campaign map query and one bulk INSERT (the (campaign_id,
+ * user_id) unique key makes it idempotent, so the step can run again).
+ *
  * @package WPCF\Growfund_Migration
  */
 
 namespace WPCF\Growfund_Migration\Steps;
 
-use Growfund\Constants\Tables;
-use WPCF\Growfund_Migration\Db;
-use WPCF\Growfund_Migration\DTO\Bookmark_DTO;
+use WPCF\Growfund_Migration\Core\Abstract_Step;
+use WPCF\Growfund_Migration\Core\Batch_Result;
+use WPCF\Growfund_Migration\Core\Db;
+use WPCF\Growfund_Migration\Core\Id_Map;
 use WPCF\Growfund_Migration\Growfund;
-use WPCF\Growfund_Migration\Id_Map;
 use WPCF\Growfund_Migration\Source;
+use WPCF\Growfund_Migration\Writers\User_Writer;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -29,149 +37,132 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Bookmark_Step' ) ) {
 		}
 
 		public function batch_size() {
-			return 100;
+			return 500;
 		}
 
-		/**
-		 * Loved campaigns in WP Crowdfunding: distinct (user, crowdfunding
-		 * product) pairs of existing users. This is the unit the step counts;
-		 * it walks one usermeta row (one user's list) at a time.
-		 */
+		public function tables() {
+			return array( Growfund::TABLE_BOOKMARKS );
+		}
+
+		/** Lists change in place, and inserting is idempotent: a sync goes through every row. */
+		public function rerun_on_sync() {
+			return true;
+		}
+
+		/** Counted when reached: one indexed COUNT, no row is decoded. */
+		public function count_upfront() {
+			return false;
+		}
+
+		/** loved_campaign_ids rows (one per user). */
 		public function count_total() {
-			$total = 0;
-			$this->each_row(
-				function ( $row ) use ( &$total ) {
-					$total += count( $this->loved_products( $row ) );
-				}
+			return (int) Db::scalar(
+				'SELECT COUNT(*) FROM ' . Db::table( 'usermeta' ) . ' WHERE meta_key = :key',
+				array( 'key' => 'loved_campaign_ids' )
 			);
-			return $total;
+		}
+
+		public function next_ids( $cursor, $limit ) {
+			return Source::bookmark_row_ids( $cursor, $limit );
 		}
 
 		/**
-		 * Call $callback for every loved_campaign_ids row, read in chunks
-		 * (one query per chunk, not one per row; memory stays flat).
+		 * Crowdfunding products loved by existing users.
 		 *
-		 * @param callable $callback Receives the row {umeta_id, user_id, meta_value}.
-		 * @return void
+		 * @param object[] $rows        usermeta rows.
+		 * @param bool     $only_mapped Keep only products that have a Growfund campaign.
+		 * @return array<int, int[]> umeta_id => product IDs.
 		 */
-		protected function each_row( callable $callback ) {
-			$cursor = 0;
-			do {
-				$rows = Source::bookmark_rows( $cursor, 500 );
-				foreach ( $rows as $row ) {
-					$callback( $row );
-					$cursor = (int) $row->umeta_id;
+		protected function pairs( array $rows, $only_mapped ) {
+			$users    = array();
+			$products = array();
+			$lists    = array();
+			foreach ( $rows as $row ) {
+				$list = array_values( array_unique( array_filter( array_map( 'absint', Source::json( $row->meta_value ) ) ) ) );
+				$lists[ (int) $row->umeta_id ] = array(
+					'user'     => (int) $row->user_id,
+					'products' => $list,
+				);
+				$users[]  = (int) $row->user_id;
+				$products = array_merge( $products, $list );
+			}
+			$existing     = User_Writer::existing( $users );
+			$crowdfunding = Source::crowdfunding_products( $products );
+
+			$out = array();
+			foreach ( $lists as $umeta_id => $entry ) {
+				if ( ! isset( $existing[ $entry['user'] ] ) ) {
+					$out[ $umeta_id ] = array();
+					continue;
 				}
-			} while ( count( $rows ) === 500 );
-		}
-
-		/**
-		 * In bookmarks: each usermeta row (one user's list) holds several.
-		 */
-		public function live_counts( $cursor, array $failed_ids ) {
-			$failed_ids = array_map( 'intval', $failed_ids );
-			$total      = 0;
-			$processed  = 0;
-			$migrated   = 0;
-			$failed     = 0;
-
-			$this->each_row(
-				function ( $row ) use ( $cursor, $failed_ids, &$total, &$processed, &$migrated, &$failed ) {
-					$umeta_id = (int) $row->umeta_id;
-					$products = $this->loved_products( $row );
-					$units    = count( $products );
-					$total   += $units;
-					if ( ! $units || $umeta_id > (int) $cursor ) {
-						return;
-					}
-					$processed += $units;
-					if ( in_array( $umeta_id, $failed_ids, true ) ) {
-						$failed += $units;
-						return;
-					}
-					$keys = array();
-					foreach ( $products as $product_id ) {
-						$keys[] = (int) $row->user_id . ':' . $product_id;
-					}
-					$migrated += count( Id_Map::get_many( 'bookmark', $keys, 'bookmark' ) );
-				}
-			);
-
-			return self::counts_from( $total, $processed, $migrated, $failed );
-		}
-
-		public function fetch_ids( $cursor, $limit ) {
-			return Source::bookmark_meta_ids( $cursor, $limit );
-		}
-
-		public function count_migrated() {
-			return Id_Map::count( 'bookmark', 'bookmark' );
-		}
-
-		/**
-		 * One user's loved crowdfunding products (one bookmark each).
-		 *
-		 * @param object|null $row usermeta row {user_id, meta_value}.
-		 * @return int[] Product IDs; empty when the user no longer exists.
-		 */
-		protected function loved_products( $row ) {
-			static $campaign_products = null;
-			if ( null === $campaign_products ) {
-				$campaign_products = array_flip( Source::campaign_ids( 0, PHP_INT_MAX ) );
-			}
-			if ( ! $row || ! get_userdata( (int) $row->user_id ) ) {
-				return array();
-			}
-			return array_values(
-				array_filter(
-					array_unique( array_map( 'absint', Source::json( $row->meta_value ) ) ),
-					function ( $product_id ) use ( $campaign_products ) {
-						return isset( $campaign_products[ $product_id ] );
-					}
-				)
-			);
-		}
-
-		/**
-		 * @return array{migrated?: int, skipped?: int} Bookmarks migrated/skipped.
-		 */
-		public function process( $umeta_id ) {
-			$row         = Source::bookmark_meta( $umeta_id );
-			$product_ids = $this->loved_products( $row );
-			if ( ! $product_ids ) {
-				return array(); // Nothing to migrate, and nothing counted.
-			}
-
-			// Product ID => Growfund campaign ID, for the migrated ones.
-			$campaigns = Id_Map::get_many( 'campaign', $product_ids, 'campaign' );
-			$user_id   = (int) $row->user_id;
-
-			foreach ( $campaigns as $product_id => $campaign_id ) {
-				$existing = Growfund::query()->table( Tables::BOOKMARKS )
-					->select( array( 'ID' ) )
-					->where( 'user_id', $user_id )
-					->where( 'campaign_id', (int) $campaign_id )
-					->first();
-
-				// Already bookmarked (a retry, or bookmarked in Growfund since): map it as is.
-				$bookmark_id = $existing ? (int) $existing->ID : Db::insert(
-					Tables::BOOKMARKS,
-					Bookmark_DTO::from_array(
-						array(
-							'user_id'     => $user_id,
-							'campaign_id' => (int) $campaign_id,
-							'created_at'  => Growfund::now(),
-						)
+				$out[ $umeta_id ] = array_values(
+					array_filter(
+						$entry['products'],
+						function ( $product_id ) use ( $crowdfunding ) {
+							return isset( $crowdfunding[ $product_id ] );
+						}
 					)
 				);
+			}
+			return $out;
+		}
 
-				Id_Map::add( 'bookmark', $user_id . ':' . $product_id, 'bookmark', $bookmark_id );
+		public function process( array $ids ) {
+			$result = new Batch_Result();
+			$rows   = Db::select(
+				'SELECT umeta_id, user_id, meta_value FROM ' . Db::table( 'usermeta' ) . ' WHERE umeta_id IN (' . Db::id_list( $ids ) . ') AND meta_key = :key',
+				array( 'key' => 'loved_campaign_ids' )
+			);
+			// Rows deleted since they were listed.
+			$result->skipped( count( $ids ) - count( $rows ) );
+			if ( ! $rows ) {
+				return $result;
+			}
+			$users = array();
+			foreach ( $rows as $row ) {
+				$users[ (int) $row->umeta_id ] = (int) $row->user_id;
 			}
 
+			$pairs    = $this->pairs( $rows, true );
+			$products = array();
+			foreach ( $pairs as $list ) {
+				$products = array_merge( $products, $list );
+			}
+			$campaigns = Id_Map::targets( Id_Map::CAMPAIGN, $products );
+
+			$insert = array();
+			$now    = $this->ctx->now();
+			foreach ( $pairs as $umeta_id => $list ) {
+				if ( ! $list ) {
+					$result->skipped(); // No such user, or no crowdfunding products.
+					continue;
+				}
+				// A loved campaign that exists but is not in Growfund (its migration
+				// failed): the whole list waits for Retry, so nothing is lost.
+				foreach ( $list as $product_id ) {
+					if ( ! isset( $campaigns[ $product_id ] ) ) {
+						/* translators: %d: product ID */
+						$result->fail( $umeta_id, sprintf( __( 'Campaign #%d has not been migrated yet.', 'wp-crowdfunding' ), $product_id ) );
+						continue 2;
+					}
+				}
+				foreach ( $list as $product_id ) {
+					$insert[ $campaigns[ $product_id ] . ':' . $users[ $umeta_id ] ] = array( $campaigns[ $product_id ], $users[ $umeta_id ], $now );
+				}
+				$result->migrated();
+			}
+			// Already bookmarked in Growfund (or a retried batch): kept as is.
+			Db::insert_rows( Growfund::TABLE_BOOKMARKS, array( 'campaign_id', 'user_id', 'created_at' ), array_values( $insert ), true );
+			return $result;
+		}
+
+		public function verification() {
+			$progress = $this->ctx->job->step( $this->key() );
 			return array(
-				self::RESULT_MIGRATED => count( $campaigns ),
-				// Loved campaigns whose campaign did not make it into Growfund.
-				self::RESULT_SKIPPED  => count( $product_ids ) - count( $campaigns ),
+				'label'    => $this->label(),
+				'source'   => (int) $progress['total'],
+				'migrated' => (int) $progress['migrated'],
+				'skipped'  => (int) $progress['skipped'],
 			);
 		}
 	}

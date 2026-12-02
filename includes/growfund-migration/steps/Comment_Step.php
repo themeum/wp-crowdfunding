@@ -2,14 +2,23 @@
 /**
  * Campaign comments and reviews → comments on the Growfund campaign.
  *
+ * Fully set-based: the batch is copied with one INSERT ... SELECT joined to
+ * the campaign map, mapped with one INSERT ... SELECT into the ID map, and
+ * finished (original agent, mapped parent) with one UPDATE ... JOIN. A fixed
+ * number of statements per batch, whatever its size; no comment is loaded
+ * into PHP. Comment counts are recomputed once, when the step completes.
+ *
  * @package WPCF\Growfund_Migration
  */
 
 namespace WPCF\Growfund_Migration\Steps;
 
-use Growfund\DTO\Comment\CommentDTO;
 use Growfund\PostTypes\Campaign;
-use WPCF\Growfund_Migration\Id_Map;
+use WPCF\Growfund_Migration\Core\Abstract_Step;
+use WPCF\Growfund_Migration\Core\Batch_Result;
+use WPCF\Growfund_Migration\Core\Cache;
+use WPCF\Growfund_Migration\Core\Db;
+use WPCF\Growfund_Migration\Core\Id_Map;
 use WPCF\Growfund_Migration\Source;
 
 defined( 'ABSPATH' ) || exit;
@@ -17,6 +26,9 @@ defined( 'ABSPATH' ) || exit;
 if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Comment_Step' ) ) {
 
 	class Comment_Step extends Abstract_Step {
+
+		/** Temporary comment_agent prefix that identifies this batch's new rows. */
+		const MARKER = 'wpcf-gf-comment:';
 
 		public function key() {
 			return 'comments';
@@ -27,89 +39,152 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Comment_Step' ) ) {
 		}
 
 		public function batch_size() {
-			return 100;
+			return 500;
 		}
 
 		public function count_total() {
 			return Source::count_comments();
 		}
 
-		public function fetch_ids( $cursor, $limit ) {
+		public function next_ids( $cursor, $limit ) {
 			return Source::comment_ids( $cursor, $limit );
 		}
 
-		public function map_keys() {
-			return array( 'comment', 'comment' );
+		public function tables() {
+			return array( 'comments', 'commentmeta', 'posts' );
 		}
 
-		public function count_migrated() {
-			return Id_Map::count( 'comment', 'comment' );
+		public function map_entity() {
+			return Id_Map::COMMENT;
 		}
 
-		public function process( $comment_id ) {
-			if ( Id_Map::get( 'comment', $comment_id, 'comment' ) ) {
-				return self::RESULT_SKIPPED;
+		public function process( array $ids ) {
+			$result   = new Batch_Result();
+			$comments = Db::table( 'comments' );
+			$map      = Id_Map::table();
+			// Already in Growfund (a sync run, or a retry after a lost response).
+			$done = Id_Map::targets( Id_Map::COMMENT, $ids );
+			if ( $done ) {
+				$ids = array_values( array_diff( $ids, array_keys( $done ) ) );
+				if ( ! $ids ) {
+					return $result->skipped( count( $done ) );
+				}
 			}
+			$list     = Db::id_list( $ids );
 
-			$comment = get_comment( $comment_id );
-			if ( ! $comment ) {
-				return self::RESULT_SKIPPED;
-			}
-
-			$campaign_id = Id_Map::get( 'campaign', $comment->comment_post_ID, 'campaign' );
-			if ( ! $campaign_id ) {
-				// Only comments of existing campaigns are selected, so the campaign
-				// failed to migrate; retry once it is in.
+			// Comments whose campaign is not in Growfund (its migration failed):
+			// reported, so a retry picks them up once the campaign is in.
+			$missing = Db::select(
+				"SELECT c.comment_ID, c.comment_post_ID FROM {$comments} c
+				LEFT JOIN {$map} m ON m.entity = :entity AND m.source_id = c.comment_post_ID AND m.source_sub = 0
+				WHERE c.comment_ID IN ({$list}) AND m.target_id IS NULL",
+				array( 'entity' => Id_Map::CAMPAIGN )
+			);
+			foreach ( $missing as $row ) {
 				/* translators: %d: product ID */
-				throw new \RuntimeException( sprintf( esc_html__( 'Campaign #%d has not been migrated yet.', 'wp-crowdfunding' ), esc_html($comment->comment_post_ID) ) );
+				$result->fail( (int) $row->comment_ID, sprintf( __( 'Campaign #%d has not been migrated yet.', 'wp-crowdfunding' ), (int) $row->comment_post_ID ) );
 			}
 
-			// Parents have lower IDs, so they are migrated first.
-			$parent = $comment->comment_parent ? Id_Map::get( 'comment', $comment->comment_parent, 'comment' ) : 0;
+			$floor = (int) Db::scalar( "SELECT COALESCE(MAX(comment_ID), 0) FROM {$comments}" );
 
-			$dto = CommentDTO::from_array(
+			// 1. Copy. comment_agent temporarily carries the source ID; parents are set in step 3.
+			$inserted = Db::execute(
+				"INSERT INTO {$comments} (comment_post_ID, comment_author, comment_author_email, comment_author_url, comment_author_IP,
+					comment_date, comment_date_gmt, comment_content, comment_karma, comment_approved, comment_agent, comment_type, comment_parent, user_id)
+				SELECT m.target_id, c.comment_author, c.comment_author_email, c.comment_author_url, c.comment_author_IP,
+					c.comment_date, c.comment_date_gmt, c.comment_content, 0, c.comment_approved, CONCAT(:marker, c.comment_ID), :type, 0, c.user_id
+				FROM {$comments} c
+				INNER JOIN {$map} m ON m.entity = :entity AND m.source_id = c.comment_post_ID AND m.source_sub = 0
+				WHERE c.comment_ID IN ({$list})
+				ORDER BY c.comment_ID ASC",
 				array(
-					'post_id'          => $campaign_id,
-					'comment_parent'   => $parent,
-					'author_id'        => (int) $comment->user_id,
-					'author_name'      => $comment->comment_author,
-					'content'          => $comment->comment_content,
-					'comment_type'     => Campaign::COMMENT_TYPE,
-					'comment_approved' => $comment->comment_approved,
-					'created_at'       => $comment->comment_date_gmt,
+					'marker' => self::MARKER,
+					'type'   => Campaign::COMMENT_TYPE,
+					'entity' => Id_Map::CAMPAIGN,
 				)
 			);
-
-			// CommentDTO has no email, URL, IP or agent; those are copied from the
-			// original comment as they are.
-			$new_id = wp_insert_comment(
-				wp_slash(
-					array(
-						'comment_post_ID'      => (int) $dto->post_id,
-						'comment_author'       => $dto->author_name,
-						'comment_author_email' => $comment->comment_author_email,
-						'comment_author_url'   => $comment->comment_author_url,
-						'comment_author_IP'    => $comment->comment_author_IP,
-						'comment_content'      => $dto->content,
-						'comment_type'         => $dto->comment_type,
-						'comment_parent'       => (int) $dto->comment_parent,
-						'user_id'              => (int) $dto->author_id,
-						'comment_agent'        => $comment->comment_agent,
-						'comment_date'         => get_date_from_gmt( $dto->created_at ),
-						'comment_date_gmt'     => $dto->created_at,
-						'comment_approved'     => $dto->comment_approved,
-					)
-				)
-			);
-
-			if ( ! $new_id ) {
-				throw new \RuntimeException( 'The comment could not be copied.' );
+			if ( ! $inserted ) {
+				return $result->skipped( count( $done ) + max( 0, count( $ids ) - count( $result->failed ) ) );
 			}
 
-			add_comment_meta( $new_id, '_wpcf_source_id', $comment_id, true );
-			Id_Map::add( 'comment', $comment_id, 'comment', $new_id );
+			// 2. Map source → new comment.
+			$prefix_len = strlen( self::MARKER ) + 1;
+			Db::execute(
+				"INSERT INTO {$map} (entity, source_id, source_sub, target_id, target_sub, payload)
+				SELECT :entity, CAST(SUBSTRING(n.comment_agent, :len) AS UNSIGNED), 0, n.comment_ID, 0, NULL
+				FROM {$comments} n WHERE n.comment_ID > :floor AND n.comment_agent LIKE :like",
+				array(
+					'entity' => Id_Map::COMMENT,
+					'len'    => $prefix_len,
+					'floor'  => $floor,
+					'like'   => Db::wpdb()->esc_like( self::MARKER ) . '%',
+				)
+			);
 
-			return self::RESULT_MIGRATED;
+			// 3. Restore the agent and point replies at the migrated parent
+			//    (parents have lower IDs, so they are mapped already).
+			Db::execute(
+				"UPDATE {$comments} n
+				INNER JOIN {$map} m ON m.entity = :entity AND m.target_id = n.comment_ID
+				INNER JOIN {$comments} s ON s.comment_ID = m.source_id
+				LEFT JOIN {$map} pm ON pm.entity = :entity2 AND pm.source_id = s.comment_parent AND s.comment_parent > 0
+				SET n.comment_agent = s.comment_agent, n.comment_parent = COALESCE(pm.target_id, 0)
+				WHERE n.comment_ID > :floor AND m.source_id IN ({$list})",
+				array(
+					'entity'  => Id_Map::COMMENT,
+					'entity2' => Id_Map::COMMENT,
+					'floor'   => $floor,
+				)
+			);
+
+			// 4. Source reference, as before.
+			Db::execute(
+				'INSERT INTO ' . Db::table( 'commentmeta' ) . " (comment_id, meta_key, meta_value)
+				SELECT m.target_id, :key, m.source_id FROM {$map} m WHERE m.entity = :entity AND m.source_id IN ({$list})",
+				array(
+					'key'    => '_wpcf_source_id',
+					'entity' => Id_Map::COMMENT,
+				)
+			);
+
+			Cache::comments();
+			$result->migrated( $inserted );
+			$result->skipped( count( $done ) + max( 0, count( $ids ) - $inserted - count( $result->failed ) ) );
+			return $result;
+		}
+
+		/**
+		 * Campaign comment counts (approved comments), as wp_update_comment_count() computes them.
+		 */
+		public function complete() {
+			$posts = Db::table( 'posts' );
+			Db::execute(
+				"UPDATE {$posts} p INNER JOIN " . Id_Map::table() . ' m ON m.entity = :entity AND m.target_id = p.ID
+				SET p.comment_count = ( SELECT COUNT(*) FROM ' . Db::table( 'comments' ) . ' c WHERE c.comment_post_ID = p.ID AND c.comment_approved = :approved )',
+				array(
+					'entity'   => Id_Map::CAMPAIGN,
+					'approved' => '1',
+				)
+			);
+			Cache::new_posts();
+		}
+
+		public function validate() {
+			$progress = $this->ctx->job->step( $this->key() );
+			if ( Id_Map::count( Id_Map::COMMENT ) !== (int) $progress['migrated'] ) {
+				return array( __( 'The number of migrated comments does not match the comments recorded by the migration.', 'wp-crowdfunding' ) );
+			}
+			return array();
+		}
+
+		public function verification() {
+			$progress = $this->ctx->job->step( $this->key() );
+			return array(
+				'label'    => $this->label(),
+				'source'   => Source::count_comments(),
+				'migrated' => Id_Map::count( Id_Map::COMMENT ),
+				'skipped'  => (int) $progress['skipped'],
+			);
 		}
 	}
 }

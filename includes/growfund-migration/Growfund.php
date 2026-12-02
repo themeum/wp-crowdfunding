@@ -62,6 +62,9 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Growfund' ) ) {
 		const OPTION_WALLET_SYNCED         = \Growfund\Constants\OptionKeys::IS_SYNCED_WALLET_TRANSACTION;
 		const TRANSIENT_ACTIVATED_REDIRECT = \Growfund\Constants\TransientKeys::GROWFUND_GROWFUND_ACTIVATED;
 
+		// Hooks.
+		const HOOK_ONBOARDING_COMPLETED = \Growfund\Constants\HookNames::ONBOARDING_COMPLETED;
+
 		// Values.
 		const PAYMENT_ENGINE_WOOCOMMERCE = \Growfund\Constants\PaymentEngine::WOOCOMMERCE;
 
@@ -334,6 +337,12 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Growfund' ) ) {
 		 * Overwrite Growfund's onboarding settings from WooCommerce and the
 		 * chosen mode, and mark Growfund onboarding as completed.
 		 *
+		 * When onboarding was not completed before, Growfund's own
+		 * "onboarding completed" action runs too, exactly as after its
+		 * onboarding wizard: it creates Growfund's pages and stores the default
+		 * email and PDF templates. When it was completed already, those exist
+		 * (and may be customised), so the action is not run again.
+		 *
 		 * Payment and general settings are always replaced (Growfund defaults with
 		 * the WooCommerce values on top). Other Growfund settings groups are only
 		 * filled with defaults when they do not exist yet, so nothing unrelated to
@@ -344,7 +353,8 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Growfund' ) ) {
 		 */
 		public static function apply_settings( $mode ) {
 			self::require_loaded();
-			$defaults = self::default_settings();
+			$was_completed = (bool) filter_var( get_option( self::OPTION_ONBOARDING_COMPLETED, false ), FILTER_VALIDATE_BOOLEAN );
+			$defaults      = self::default_settings();
 
 			foreach ( $defaults as $key => $value ) {
 				if ( in_array( $key, array( self::OPTION_PAYMENT, self::OPTION_GENERAL ), true ) ) {
@@ -388,6 +398,10 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Growfund' ) ) {
 			\Growfund\Supports\Option::update( self::OPTION_GENERAL, $general );
 			\Growfund\Supports\Option::update( self::OPTION_DONATION_MODE, 'donation' === $mode ? 1 : 0 );
 			\Growfund\Supports\Option::update( self::OPTION_ONBOARDING_COMPLETED, 1 );
+
+			if ( ! $was_completed ) {
+				do_action( self::HOOK_ONBOARDING_COMPLETED ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- Growfund's own hook.
+			}
 		}
 
 		/**

@@ -76,12 +76,27 @@ jQuery(document).ready(function ($) {
         }
     }
 
-    // Closing never stops a running migration: the batch loop keeps going while
-    // the page is open, and the notice button reopens the progress view.
+    // In the progress view Close is disabled while the migration runs. Once a
+    // run exists, closing reloads the page so it reflects the current state.
     function closeModal() {
-        // After a completed migration the notice no longer applies and the
-        // removal tab is available: reload so the page reflects that.
-        if ($progressView.attr('data-completed') === '1') {
+        var inProgressView = !$progressView.is('[hidden]');
+        var status = $progressView.attr('data-status') || '';
+
+        // After a completed migration the notice no longer applies: take the
+        // user to Settings → Erase Data, the next step.
+        if (inProgressView && $progressView.attr('data-completed') === '1') {
+            var eraseUrl = $modal.data('erase-url');
+            if (eraseUrl) {
+                window.location.href = eraseUrl;
+            } else {
+                window.location.reload();
+            }
+            return;
+        }
+        if (inProgressView && status === 'running') {
+            return;
+        }
+        if (inProgressView && status && status !== 'idle') {
             window.location.reload();
             return;
         }

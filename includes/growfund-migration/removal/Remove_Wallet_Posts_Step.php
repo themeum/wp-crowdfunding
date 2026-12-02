@@ -1,16 +1,24 @@
 <?php
 /**
- * Deletes WP Crowdfunding Pro wallet deposits and withdrawal requests.
+ * Removal: WP Crowdfunding Pro wallet deposit and withdrawal posts, with
+ * their meta, but only those the migration (or the last sync) went through:
+ * IDs up to the cursor its wallet steps stopped at. Anything created later is
+ * kept until a sync brings it over.
+ *
+ * A withdrawal marked paid since it was migrated is approved in Growfund
+ * first, so no status change is lost.
  *
  * @package WPCF\Growfund_Migration
  */
 
 namespace WPCF\Growfund_Migration\Removal;
 
+use WPCF\Growfund_Migration\Core\Abstract_Step;
+use WPCF\Growfund_Migration\Core\Batch_Result;
+use WPCF\Growfund_Migration\Core\Db;
+use WPCF\Growfund_Migration\Migration;
 use WPCF\Growfund_Migration\Source;
-use Growfund\Constants\WP;
-use WPCF\Growfund_Migration\Growfund;
-use WPCF\Growfund_Migration\Steps\Abstract_Step;
+use WPCF\Growfund_Migration\Sync\Status_Sync;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -27,38 +35,70 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Removal\Remove_Wallet_Posts_Step'
 		}
 
 		public function batch_size() {
-			return 100;
+			return 500;
 		}
 
-		public function count_total() {
-			return Source::count_wallet_posts( Source::DEPOSIT_POST_TYPE ) + Source::count_wallet_posts( Source::WITHDRAW_POST_TYPE );
+		public function tables() {
+			return array( 'posts', 'postmeta' );
 		}
 
-		public function fetch_ids( $cursor, $limit ) {
-			$rows = Growfund::query()->table( WP::POSTS_TABLE )
-				->select( array( 'ID' ) )
-				->where_in( 'post_type', array( Source::DEPOSIT_POST_TYPE, Source::WITHDRAW_POST_TYPE ) )
-				->where( 'ID', '>', (int) $cursor )
-				->order_by( 'ID', 'ASC' )
-				->limit( (int) $limit )
-				->get();
-			return array_map(
-				function ( $row ) {
-					return (int) $row->ID;
-				},
-				(array) $rows
+		/**
+		 * Highest migrated ID per wallet post type.
+		 *
+		 * @return array{deposit: int, withdraw: int}
+		 */
+		public static function limits() {
+			$cursors = Migration::cursors();
+			return array(
+				'deposit'  => isset( $cursors['wallet_deposits'] ) ? (int) $cursors['wallet_deposits'] : 0,
+				'withdraw' => isset( $cursors['wallet_withdrawals'] ) ? (int) $cursors['wallet_withdrawals'] : 0,
 			);
 		}
 
-		public function process( $post_id ) {
-			$post = get_post( $post_id );
-			if ( ! $post || ! in_array( $post->post_type, array( Source::DEPOSIT_POST_TYPE, Source::WITHDRAW_POST_TYPE ), true ) ) {
-				return self::RESULT_SKIPPED;
+		/**
+		 * @return array{0: string, 1: array} WHERE clause and bindings.
+		 */
+		protected static function where() {
+			$limits = self::limits();
+			return array(
+				'( ( post_type = :t1 AND ID <= :l1 ) OR ( post_type = :t2 AND ID <= :l2 ) )',
+				array(
+					't1' => Source::DEPOSIT_POST_TYPE,
+					'l1' => $limits['deposit'],
+					't2' => Source::WITHDRAW_POST_TYPE,
+					'l2' => $limits['withdraw'],
+				),
+			);
+		}
+
+		public static function count_removable() {
+			list( $where, $bindings ) = self::where();
+			return (int) Db::scalar( 'SELECT COUNT(*) FROM ' . Db::table( 'posts' ) . " WHERE {$where}", $bindings );
+		}
+
+		public function count_total() {
+			return self::count_removable();
+		}
+
+		public function next_ids( $cursor, $limit ) {
+			list( $where, $bindings ) = self::where();
+			$bindings['cursor']       = (int) $cursor;
+			return Db::int_col( 'SELECT ID FROM ' . Db::table( 'posts' ) . " WHERE {$where} AND ID > :cursor ORDER BY ID ASC LIMIT " . (int) $limit, $bindings );
+		}
+
+		public function process( array $ids ) {
+			$result = new Batch_Result();
+
+			list( $where, $bindings ) = self::where();
+			$ids                      = Db::int_col( 'SELECT ID FROM ' . Db::table( 'posts' ) . ' WHERE ID IN (' . Db::id_list( $ids ) . ") AND {$where}", $bindings );
+			if ( ! $ids ) {
+				return $result;
 			}
-			if ( ! wp_delete_post( $post_id, true ) ) {
-				throw new \RuntimeException( esc_html__( 'The wallet record could not be deleted.', 'wp-crowdfunding' ) );
-			}
-			return self::RESULT_MIGRATED;
+			Status_Sync::withdrawals( $this->ctx, $ids );
+
+			Db::delete_in( 'postmeta', 'post_id', $ids );
+			$deleted = Db::delete_in( 'posts', 'ID', $ids );
+			return $result->migrated( $deleted )->skipped( count( $ids ) - $deleted );
 		}
 	}
 }

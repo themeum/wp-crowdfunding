@@ -1,20 +1,18 @@
 <?php
 /**
- * Read-only queries against the original WP Crowdfunding data, built with
- * Growfund's QueryBuilder.
+ * Read-only queries against the original WP Crowdfunding data.
  *
- * Nothing here writes. Orders are located through the WooCommerce order item
- * tables, which every WooCommerce version uses with both order storages
- * (posts and HPOS), and are then loaded through the WooCommerce order API.
+ * Every listing is keyset-paginated on an indexed column (ID > cursor ORDER BY
+ * ID LIMIT n), never OFFSET. Crowdfunding products are identified by their
+ * product_type term ("crowdfunding"), whose term_taxonomy_id is read once and
+ * then matched through the term_relationships primary key.
  *
  * @package WPCF\Growfund_Migration
  */
 
 namespace WPCF\Growfund_Migration;
 
-use Growfund\Constants\WC;
-use Growfund\Constants\WP;
-use Growfund\QueryBuilder;
+use WPCF\Growfund_Migration\Core\Db;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -25,223 +23,253 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Source' ) ) {
 		const DEPOSIT_POST_TYPE  = 'wpneo_deposit';
 		const WITHDRAW_POST_TYPE = 'wpneo_withdraw';
 
+		/** Meta of a crowdfunding product the migration reads. */
+		const CAMPAIGN_META = array( '_product_image_gallery', '_thumbnail_id', 'wpneo_funding_video', '_nf_duration_start', '_nf_duration_end', 'wpneo_funding_minimum_price', 'wpneo_funding_maximum_price', '_nf_location', 'wpneo_show_contributor_table', '_nf_funding_goal', 'wpcf_predefined_pledge_amount', 'wpneo_reward', 'wpneo_campaign_updates', 'wpneo_campaign_end_method' );
+
+		/** @var int|null */
+		protected static $tt = null;
+
 		/**
-		 * Crowdfunding products (any status but auto-draft), as in Growfund's
-		 * CampaignMigrationService::get_all_campaign_query().
+		 * term_taxonomy_id of the "crowdfunding" product type (0 when missing).
 		 *
-		 * @return QueryBuilder
+		 * @return int
 		 */
-		protected static function campaigns_query() {
-			return Growfund::query()->table( WP::POSTS_TABLE . ' as p' )
-				->inner_join( 'term_relationships as tr', 'p.ID', 'tr.object_id' )
-				->inner_join( 'term_taxonomy as tt', 'tr.term_taxonomy_id', 'tt.term_taxonomy_id' )
-				->inner_join( 'terms as t', 'tt.term_id', 't.term_id' )
-				->where( 'p.post_type', 'product' )
-				->where( 'p.post_status', '<>', 'auto-draft' )
-				->where( 'tt.taxonomy', 'product_type' )
-				->where( 't.slug', 'crowdfunding' );
+		public static function crowdfunding_tt() {
+			if ( null === self::$tt ) {
+				self::$tt = (int) Db::scalar(
+					'SELECT tt.term_taxonomy_id FROM ' . Db::table( 'term_taxonomy' ) . ' tt INNER JOIN ' . Db::table( 'terms' ) . ' t ON t.term_id = tt.term_id
+					WHERE tt.taxonomy = :tax AND t.slug = :slug LIMIT 1',
+					array(
+						'tax'  => 'product_type',
+						'slug' => 'crowdfunding',
+					)
+				);
+			}
+			return self::$tt;
+		}
+
+		/* ---------- Campaigns ---------- */
+
+		protected static function campaign_from() {
+			return Db::table( 'posts' ) . ' p INNER JOIN ' . Db::table( 'term_relationships' ) . ' tr ON tr.object_id = p.ID AND tr.term_taxonomy_id = :tt
+				WHERE p.post_type = :type AND p.post_status <> :auto';
+		}
+
+		protected static function campaign_bindings() {
+			return array(
+				'tt'   => self::crowdfunding_tt(),
+				'type' => 'product',
+				'auto' => 'auto-draft',
+			);
+		}
+
+		public static function campaign_ids( $cursor, $limit ) {
+			return Db::int_col(
+				'SELECT p.ID FROM ' . self::campaign_from() . ' AND p.ID > :cursor ORDER BY p.ID ASC LIMIT ' . (int) $limit,
+				array_merge( self::campaign_bindings(), array( 'cursor' => (int) $cursor ) )
+			);
 		}
 
 		/**
-		 * "{column} IN (crowdfunding product IDs)" as a raw WHERE condition.
-		 * Products of any status count, so orders and comments of trashed
-		 * campaigns are still found.
-		 *
-		 * @param QueryBuilder $query  Query to add the condition to.
-		 * @param string       $column Column (or expression) holding a product ID.
-		 * @return QueryBuilder
+		 * @param int $after Count only products with a higher ID.
 		 */
-		protected static function where_campaign( QueryBuilder $query, $column ) {
-			$tr = QueryBuilder::prefix( 'term_relationships' );
-			$tt = QueryBuilder::prefix( 'term_taxonomy' );
-			$t  = QueryBuilder::prefix( 'terms' );
+		public static function count_campaigns( $after = 0 ) {
+			return (int) Db::scalar( 'SELECT COUNT(DISTINCT p.ID) FROM ' . self::campaign_from() . ' AND p.ID > :after', array_merge( self::campaign_bindings(), array( 'after' => (int) $after ) ) );
+		}
 
-			return $query->where_raw(
-				"{$column} IN (
-					SELECT wpcf_tr.object_id FROM `{$tr}` wpcf_tr
-					INNER JOIN `{$tt}` wpcf_tt ON wpcf_tt.term_taxonomy_id = wpcf_tr.term_taxonomy_id AND wpcf_tt.taxonomy = :wpcf_taxonomy
-					INNER JOIN `{$t}` wpcf_t ON wpcf_t.term_id = wpcf_tt.term_id AND wpcf_t.slug = :wpcf_product_type
-				)",
+		/**
+		 * Crowdfunding products among $ids (any status: orders of trashed
+		 * campaigns still belong to them).
+		 *
+		 * @param int[] $ids Product IDs.
+		 * @return array<int, true>
+		 */
+		public static function crowdfunding_products( array $ids ) {
+			$out = array();
+			$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
+			foreach ( array_chunk( $ids, Db::MAX_ROWS ) as $chunk ) {
+				foreach ( Db::int_col( 'SELECT object_id FROM ' . Db::table( 'term_relationships' ) . ' WHERE term_taxonomy_id = :tt AND object_id IN (' . Db::id_list( $chunk ) . ')', array( 'tt' => self::crowdfunding_tt() ) ) as $id ) {
+					$out[ $id ] = true;
+				}
+			}
+			return $out;
+		}
+
+		/**
+		 * Post rows of a batch of products.
+		 *
+		 * @param int[] $ids Product IDs.
+		 * @return object[] ID => row.
+		 */
+		public static function posts( array $ids ) {
+			$out = array();
+			if ( ! $ids ) {
+				return $out;
+			}
+			foreach ( Db::select( 'SELECT * FROM ' . Db::table( 'posts' ) . ' WHERE ID IN (' . Db::id_list( $ids ) . ')' ) as $row ) {
+				$out[ (int) $row->ID ] = $row;
+			}
+			return $out;
+		}
+
+		/**
+		 * First value of each wanted meta key, for a batch of posts.
+		 *
+		 * @param int[]    $ids  Post IDs.
+		 * @param string[] $keys Meta keys.
+		 * @return array<int, array<string, string>>
+		 */
+		public static function post_meta( array $ids, array $keys ) {
+			$out = array();
+			if ( ! $ids || ! $keys ) {
+				return $out;
+			}
+			list( $in, $bindings ) = Db::in_list( $keys, 'k' );
+			foreach ( array_chunk( $ids, Db::MAX_ROWS ) as $chunk ) {
+				foreach ( Db::select( 'SELECT post_id, meta_key, meta_value FROM ' . Db::table( 'postmeta' ) . ' WHERE post_id IN (' . Db::id_list( $chunk ) . ") AND meta_key IN ({$in}) ORDER BY meta_id ASC", $bindings ) as $row ) {
+					$id = (int) $row->post_id;
+					if ( ! isset( $out[ $id ][ (string) $row->meta_key ] ) ) {
+						$out[ $id ][ (string) $row->meta_key ] = (string) $row->meta_value;
+					}
+				}
+			}
+			return $out;
+		}
+
+		/* ---------- Orders ---------- */
+
+		protected static function order_from() {
+			return Db::table( 'woocommerce_order_items' ) . ' oi
+				INNER JOIN ' . Db::table( 'woocommerce_order_itemmeta' ) . ' im ON im.order_item_id = oi.order_item_id AND im.meta_key = :pkey
+				INNER JOIN ' . Db::table( 'term_relationships' ) . ' tr ON tr.object_id = CAST(im.meta_value AS UNSIGNED) AND tr.term_taxonomy_id = :tt
+				WHERE oi.order_item_type = :itype';
+		}
+
+		protected static function order_bindings() {
+			return array(
+				'pkey'  => '_product_id',
+				'tt'    => self::crowdfunding_tt(),
+				'itype' => 'line_item',
+			);
+		}
+
+		/**
+		 * IDs of orders (and refunds, filtered out when loaded) with a
+		 * crowdfunding line item. Order items exist in both order storages.
+		 */
+		public static function order_ids( $cursor, $limit ) {
+			return Db::int_col(
+				'SELECT DISTINCT oi.order_id FROM ' . self::order_from() . ' AND oi.order_id > :cursor ORDER BY oi.order_id ASC LIMIT ' . (int) $limit,
+				array_merge( self::order_bindings(), array( 'cursor' => (int) $cursor ) )
+			);
+		}
+
+		/**
+		 * @param int $after Count only orders with a higher ID.
+		 */
+		public static function count_orders( $after = 0 ) {
+			return (int) Db::scalar( 'SELECT COUNT(DISTINCT oi.order_id) FROM ' . self::order_from() . ' AND oi.order_id > :after', array_merge( self::order_bindings(), array( 'after' => (int) $after ) ) );
+		}
+
+		/* ---------- Comments ---------- */
+
+		protected static function comment_from() {
+			return Db::table( 'comments' ) . ' c
+				INNER JOIN ' . Db::table( 'term_relationships' ) . " tr ON tr.object_id = c.comment_post_ID AND tr.term_taxonomy_id = :tt
+				WHERE c.comment_type IN (:t1, :t2, :t3) AND c.comment_approved IN (:a0, :a1)";
+		}
+
+		protected static function comment_bindings() {
+			return array(
+				'tt' => self::crowdfunding_tt(),
+				't1' => '',
+				't2' => 'comment',
+				't3' => 'review',
+				'a0' => '0',
+				'a1' => '1',
+			);
+		}
+
+		public static function comment_ids( $cursor, $limit ) {
+			return Db::int_col(
+				'SELECT c.comment_ID FROM ' . self::comment_from() . ' AND c.comment_ID > :cursor ORDER BY c.comment_ID ASC LIMIT ' . (int) $limit,
+				array_merge( self::comment_bindings(), array( 'cursor' => (int) $cursor ) )
+			);
+		}
+
+		/**
+		 * @param int $after Count only comments with a higher ID.
+		 */
+		public static function count_comments( $after = 0 ) {
+			return (int) Db::scalar( 'SELECT COUNT(*) FROM ' . self::comment_from() . ' AND c.comment_ID > :after', array_merge( self::comment_bindings(), array( 'after' => (int) $after ) ) );
+		}
+
+		/* ---------- Bookmarks ---------- */
+
+		/**
+		 * loved_campaign_ids rows after $cursor.
+		 *
+		 * @return object[] {umeta_id, user_id, meta_value}
+		 */
+		public static function bookmark_rows( $cursor, $limit ) {
+			return Db::select(
+				'SELECT umeta_id, user_id, meta_value FROM ' . Db::table( 'usermeta' ) . ' WHERE meta_key = :key AND umeta_id > :cursor ORDER BY umeta_id ASC LIMIT ' . (int) $limit,
 				array(
-					'wpcf_taxonomy'     => 'product_type',
-					'wpcf_product_type' => 'crowdfunding',
+					'key'    => 'loved_campaign_ids',
+					'cursor' => (int) $cursor,
+				)
+			);
+		}
+
+		public static function bookmark_row_ids( $cursor, $limit ) {
+			return array_map(
+				function ( $row ) {
+					return (int) $row->umeta_id;
+				},
+				self::bookmark_rows( $cursor, $limit )
+			);
+		}
+
+		/* ---------- Wallet (WP Crowdfunding Pro) ---------- */
+
+		public static function wallet_post_ids( $post_type, $cursor, $limit ) {
+			return Db::int_col(
+				'SELECT ID FROM ' . Db::table( 'posts' ) . ' WHERE post_type = :type AND ID > :cursor ORDER BY ID ASC LIMIT ' . (int) $limit,
+				array(
+					'type'   => (string) $post_type,
+					'cursor' => (int) $cursor,
 				)
 			);
 		}
 
 		/**
-		 * Pluck an integer column from QueryBuilder results.
-		 *
-		 * @param object[] $rows   Rows.
-		 * @param string   $column Column.
-		 * @return int[]
+		 * @param string $post_type Wallet post type.
+		 * @param int    $after     Count only posts with a higher ID.
+		 * @param int    $up_to     Count only posts up to this ID (0: no limit).
 		 */
-		protected static function ids( $rows, $column ) {
-			return array_map(
-				function ( $row ) use ( $column ) {
-					return (int) $row->{$column};
-				},
-				(array) $rows
-			);
-		}
-
-		/**
-		 * Crowdfunding product IDs after $cursor, ascending.
-		 */
-		public static function campaign_ids( $cursor, $limit ) {
-			$rows = self::campaigns_query()
-				->select( array( 'p.ID' ) )
-				->where( 'p.ID', '>', (int) $cursor )
-				->order_by( 'p.ID', 'ASC' )
-				->limit( (int) $limit )
-				->get();
-			return self::ids( $rows, 'ID' );
-		}
-
-		public static function count_campaigns() {
-			return self::campaigns_query()->count( 'DISTINCT p.ID' );
-		}
-
-		/**
-		 * Order IDs containing a crowdfunding product line item.
-		 * Refund records carry line items too; they are filtered out when loaded.
-		 *
-		 * @return QueryBuilder
-		 */
-		protected static function orders_query() {
-			$query = Growfund::query()->table( WC::ORDER_ITEM . ' as oi' )
-				->inner_join( WC::ORDER_ITEM_META . ' as im', 'im.order_item_id', 'oi.order_item_id' )
-				->where( 'oi.order_item_type', 'line_item' )
-				->where( 'im.meta_key', '_product_id' );
-			return self::where_campaign( $query, 'CAST(im.meta_value AS UNSIGNED)' );
-		}
-
-		public static function order_ids( $cursor, $limit ) {
-			$rows = self::orders_query()
-				->select( array( 'DISTINCT oi.order_id' ) )
-				->where( 'oi.order_id', '>', (int) $cursor )
-				->order_by( 'oi.order_id', 'ASC' )
-				->limit( (int) $limit )
-				->get();
-			return self::ids( $rows, 'order_id' );
-		}
-
-		public static function count_orders() {
-			return self::orders_query()->count( 'DISTINCT oi.order_id' );
-		}
-
-		/**
-		 * Approved and pending comments/reviews on crowdfunding products.
-		 *
-		 * @return QueryBuilder
-		 */
-		protected static function comments_query() {
-			$query = Growfund::query()->table( 'comments as c' )
-				->where_in( 'c.comment_type', array( '', 'comment', 'review' ) )
-				->where_in( 'c.comment_approved', array( '0', '1' ) );
-			return self::where_campaign( $query, 'c.comment_post_ID' );
-		}
-
-		public static function comment_ids( $cursor, $limit ) {
-			$rows = self::comments_query()
-				->select( array( 'c.comment_ID' ) )
-				->where( 'c.comment_ID', '>', (int) $cursor )
-				->order_by( 'c.comment_ID', 'ASC' )
-				->limit( (int) $limit )
-				->get();
-			return self::ids( $rows, 'comment_ID' );
-		}
-
-		public static function count_comments() {
-			return self::comments_query()->count();
-		}
-
-		/**
-		 * usermeta rows holding a user's loved (bookmarked) campaigns.
-		 *
-		 * @return QueryBuilder
-		 */
-		protected static function bookmarks_query() {
-			return Growfund::query()->table( WP::USER_META_TABLE )->where( 'meta_key', 'loved_campaign_ids' );
-		}
-
-		public static function bookmark_meta_ids( $cursor, $limit ) {
-			$rows = self::bookmarks_query()
-				->select( array( 'umeta_id' ) )
-				->where( 'umeta_id', '>', (int) $cursor )
-				->order_by( 'umeta_id', 'ASC' )
-				->limit( (int) $limit )
-				->get();
-			return self::ids( $rows, 'umeta_id' );
-		}
-
-		public static function count_bookmark_meta() {
-			return self::bookmarks_query()->count();
-		}
-
-		/**
-		 * loved_campaign_ids usermeta rows after $cursor, ascending, with their
-		 * users primed in the object cache.
-		 *
-		 * @param int $cursor Last umeta_id seen.
-		 * @param int $limit  Maximum number of rows.
-		 * @return object[] {umeta_id, user_id, meta_value}
-		 */
-		public static function bookmark_rows( $cursor, $limit ) {
-			$rows = (array) self::bookmarks_query()
-				->select( array( 'umeta_id', 'user_id', 'meta_value' ) )
-				->where( 'umeta_id', '>', (int) $cursor )
-				->order_by( 'umeta_id', 'ASC' )
-				->limit( (int) $limit )
-				->get();
-			if ( $rows ) {
-				cache_users( self::ids( $rows, 'user_id' ) );
+		public static function count_wallet_posts( $post_type, $after = 0, $up_to = 0 ) {
+			static $counts = array();
+			$key = $post_type . ':' . (int) $after . ':' . (int) $up_to;
+			if ( ! isset( $counts[ $key ] ) ) {
+				$counts[ $key ] = (int) Db::scalar(
+					'SELECT COUNT(*) FROM ' . Db::table( 'posts' ) . ' WHERE post_type = :type AND ID > :after' . ( $up_to ? ' AND ID <= :upto' : '' ),
+					array_merge(
+						array(
+							'type'  => (string) $post_type,
+							'after' => (int) $after,
+						),
+						$up_to ? array( 'upto' => (int) $up_to ) : array()
+					)
+				);
 			}
-			return $rows;
-		}
-
-		/**
-		 * One loved_campaign_ids usermeta row.
-		 *
-		 * @param int $umeta_id Row ID.
-		 * @return object|null {user_id, meta_value}
-		 */
-		public static function bookmark_meta( $umeta_id ) {
-			return Growfund::query()->table( WP::USER_META_TABLE )
-				->select( array( 'user_id', 'meta_value' ) )
-				->where( 'umeta_id', (int) $umeta_id )
-				->first();
-		}
-
-		/**
-		 * WP Crowdfunding Pro wallet posts (deposits or withdrawals).
-		 */
-		public static function wallet_post_ids( $post_type, $cursor, $limit ) {
-			$rows = Growfund::query()->table( WP::POSTS_TABLE )
-				->select( array( 'ID' ) )
-				->where( 'post_type', (string) $post_type )
-				->where( 'ID', '>', (int) $cursor )
-				->order_by( 'ID', 'ASC' )
-				->limit( (int) $limit )
-				->get();
-			return self::ids( $rows, 'ID' );
-		}
-
-		public static function count_wallet_posts( $post_type ) {
-			$count = function () use ( $post_type ) {
-				return Growfund::query()->table( WP::POSTS_TABLE )->where( 'post_type', (string) $post_type )->count();
-			};
-			// Read on every status request (checks, wallet steps), so cached for a day.
-			$keys = array(
-				self::DEPOSIT_POST_TYPE  => 'wallet_deposit',
-				self::WITHDRAW_POST_TYPE => 'wallet_withdraw',
-			);
-			return isset( $keys[ $post_type ] ) ? (int) Count_Cache::remember( $keys[ $post_type ], $count ) : $count();
+			return $counts[ $key ];
 		}
 
 		public static function has_wallet_data() {
 			return self::count_wallet_posts( self::DEPOSIT_POST_TYPE ) > 0 || self::count_wallet_posts( self::WITHDRAW_POST_TYPE ) > 0;
 		}
+
+		/* ---------- Values ---------- */
 
 		/**
 		 * Decode a JSON meta value into an array.
@@ -264,39 +292,37 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Source' ) ) {
 		}
 
 		/**
-		 * The campaign's rewards (wpneo_reward), indexed from 0.
+		 * A campaign's rewards (wpneo_reward), indexed from 0.
 		 *
-		 * @param int $product_id Crowdfunding product ID.
+		 * @param string $raw Raw meta value.
 		 * @return array
 		 */
-		public static function rewards( $product_id ) {
-			return array_values( array_filter( self::json( get_post_meta( $product_id, 'wpneo_reward', true ) ), 'is_array' ) );
+		public static function rewards( $raw ) {
+			return array_values( array_filter( self::json( $raw ), 'is_array' ) );
 		}
 
 		/**
-		 * Find which reward of a campaign an order selected.
+		 * Which reward of a campaign an order selected. The order stores a copy of
+		 * the reward (wpneo_selected_reward), not its index, so it is matched on
+		 * amount, then description.
 		 *
-		 * The order stores a copy of the reward (wpneo_selected_reward), not its
-		 * index, so it is matched on amount, then description.
-		 *
-		 * @param int   $product_id Crowdfunding product ID.
-		 * @param array $selected   Reward stored on the order.
-		 * @return int|null Reward index, or null.
+		 * @param array $rewards  Campaign rewards.
+		 * @param array $selected Reward stored on the order.
+		 * @return int|null Reward index.
 		 */
-		public static function reward_index( $product_id, array $selected ) {
+		public static function reward_index( array $rewards, array $selected ) {
 			if ( empty( $selected ) || ! isset( $selected['wpneo_rewards_pladge_amount'] ) ) {
 				return null;
 			}
 			$amount     = Growfund::cents( $selected['wpneo_rewards_pladge_amount'] );
 			$candidates = array();
-			foreach ( self::rewards( $product_id ) as $index => $reward ) {
+			foreach ( $rewards as $index => $reward ) {
 				if ( Growfund::cents( isset( $reward['wpneo_rewards_pladge_amount'] ) ? $reward['wpneo_rewards_pladge_amount'] : 0 ) === $amount ) {
 					$candidates[] = $index;
 				}
 			}
 			if ( count( $candidates ) > 1 && isset( $selected['wpneo_rewards_description'] ) ) {
 				foreach ( $candidates as $index ) {
-					$rewards = self::rewards( $product_id );
 					if ( isset( $rewards[ $index ]['wpneo_rewards_description'] ) && $rewards[ $index ]['wpneo_rewards_description'] === $selected['wpneo_rewards_description'] ) {
 						return $index;
 					}
