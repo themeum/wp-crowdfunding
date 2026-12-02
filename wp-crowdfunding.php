@@ -90,11 +90,6 @@ if ( ! class_exists( 'Crowdfunding' ) ) {
 	new \WPCF\Crowdfunding();
 }
 
-// Development-only test-data seeder. The dev/ folder is excluded from the release build.
-if ( 'development' === WPCF_ENV && file_exists( WPCF_DIR_PATH . 'dev/seeder/seeder.php' ) ) {
-	require_once WPCF_DIR_PATH . 'dev/seeder/seeder.php';
-}
-
 // wp_login_form() to display login form in a jQuery dialog window.
 add_action( 'wp_login_failed', 'wpcf_front_end_login_fail' );  // hook failed login
 function wpcf_front_end_login_fail( $username ) {

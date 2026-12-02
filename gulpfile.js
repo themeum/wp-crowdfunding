@@ -12,7 +12,7 @@ var gulp = require('gulp'),
 	cleanCSS = require('gulp-clean-css'),
 	fs = require('fs'),
 	path = require('path'),
-	setEnv = require('./dev/scripts/set-env'),
+	setEnv = require('./scripts/set-env'),
 	versionNumber = '';
 
 try {
@@ -100,7 +100,7 @@ gulp.task('copy', function () {
 			'!./webpack.config.js',
 			'!./webpack.production.config.js',
 			'!./reactjs/**',
-			'!./dev/**',
+			'!./scripts/**',
 			'!./readme.md',
 			'!./README.md',
 			'!.DS_Store',
