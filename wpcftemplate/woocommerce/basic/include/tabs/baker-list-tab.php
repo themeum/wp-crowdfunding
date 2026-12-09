@@ -32,15 +32,10 @@ $baker_list = wpcf_function()->get_customers_product();
 			<tr>
 				<td>
 					<?php
-					if ( get_post_meta( get_the_ID(), 'wpneo_mark_contributors_as_anonymous', true ) == '1' ) {
-						echo esc_html__( 'Anonymous', 'wp-crowdfunding' );
+					if ( wpcf_function()->is_backer_anonymous( $order, $campaign_id ) ) {
+						esc_html_e( 'Anonymous', 'wp-crowdfunding' );
 					} else {
-						$mark_anonymous = get_post_meta( $order->get_id(), 'mark_name_anonymous', true );
-						if ( $mark_anonymous === 'true' ) {
-							esc_html_e( 'Anonymous', 'wp-crowdfunding' );
-						} else {
-							echo esc_html( $order->get_billing_first_name() ) . ' ' . esc_html( $order->get_billing_last_name() );
-						}
+						echo esc_html( $order->get_billing_first_name() ) . ' ' . esc_html( $order->get_billing_last_name() );
 					}
 					?>
 				</td>
@@ -49,7 +44,7 @@ $baker_list = wpcf_function()->get_customers_product();
 						echo wp_kses_post( wpcf_function()->price( $order->get_total() ) );
 					?>
 				</td>
-				<td><?php echo esc_html( date( 'F d, Y', strtotime( $order->get_date_created() ) ) ); ?></td>
+				<td><?php echo esc_html( gmdate( 'F d, Y', strtotime( $order->get_date_created() ) ) ); ?></td>
 			</tr>
 			<?php
 		} //if order completed
