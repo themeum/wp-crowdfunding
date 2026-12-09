@@ -160,6 +160,14 @@
     gap: 12px;
 }
 
+.wpcf-migration-modal-btn-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    justify-content: flex-end;
+}
+
+
 .wpcf-migration-confirm-btn{
     width: 195px;
     height: 36px;
@@ -221,4 +229,273 @@
     align-items: center;
     border: 0px;
     cursor: pointer;
+}
+/* Mode popup opened from the admin notice */
+.wpcf-migration-modal[hidden] {
+    display: none;
+}
+.wpcf-migration-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+.wpcf-migration-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+}
+.wpcf-migration-modal-dialog {
+    position: relative;
+    width: 100%;
+    max-width: 480px;
+    max-height: calc(100vh - 32px);
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 24px;
+    border-radius: 12px;
+    background: #FFFFFF;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.wpcf-migration-modal-title {
+    margin: 0;
+    font-size: 18px;
+    line-height: 26px;
+    font-weight: 600;
+    color: #1E1E1E;
+}
+.wpcf-migration-modal-text {
+    margin: 0;
+    font-size: 14px;
+    line-height: 21px;
+    color: #000000B8;
+}
+.wpcf-migration-mode-options {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+.wpcf-migration-mode-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid #E6E6E6;
+    border-radius: 8px;
+    cursor: pointer;
+}
+.wpcf-migration-mode-option:has(input:checked) {
+    border-color: #338C58;
+    background: #F2F8F4;
+}
+.wpcf-migration-mode-option input {
+    margin: 3px 0 0;
+}
+.wpcf-migration-mode-option > span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 14px;
+    line-height: 21px;
+    color: #000000B8;
+}
+.wpcf-migration-mode-option strong {
+    color: #1E1E1E;
+}
+.wpcf-migration-modal-warning {
+    margin: 0;
+    padding: 10px 12px;
+    border-left: 3px solid #DBA617;
+    background: #FCF9E8;
+    font-size: 13px;
+    line-height: 20px;
+    color: #333333;
+}
+.wpcf-migration-modal .wpcf-migration-confirm-btn {
+    width: auto;
+}
+.wpcf-migration-modal .wpcf-migration-cancel-btn {
+    width: auto;
+}
+.wpcf-migration-modal .wpcf-migration-cancel-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+body.wpcf-migration-modal-open {
+    overflow: hidden;
+}
+/* Modal views: choose the mode, then the migration progress */
+.wpcf-migration-modal-view,
+.wpcf-gf-migration-modal {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.wpcf-migration-modal-view[hidden],
+.wpcf-gf-migration-modal[hidden] {
+    display: none;
+}
+.wpcf-migration-modal-dialog.is-progress {
+    max-width: 720px;
+}
+.wpcf-gf-migration.wpcf-gf-migration-modal {
+    max-width: none;
+    margin: 0;
+    gap: 12px;
+}
+.wpcf-gf-migration-modal h3 {
+    margin: 4px 0 0;
+    font-size: 14px;
+}
+.wpcf-gf-migration-modal .notice.inline,
+.wpcf-gf-migration-modal .wpcf-gf-checks,
+.wpcf-gf-migration-modal .wpcf-gf-status,
+.wpcf-gf-migration-modal .wpcf-gf-actions,
+.wpcf-gf-migration-modal .wpcf-gf-next p {
+    margin: 0;
+}
+.wpcf-gf-migration-modal .wpcf-gf-actions:not(:has(button:not([hidden]))) {
+    display: none;
+}
+.wpcf-gf-migration-modal .wpcf-gf-next {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 8px;
+    background: #F2F8F4;
+}
+.wpcf-gf-migration-modal .wpcf-gf-next .button {
+    margin-right: 6px;
+}
+
+/* Migration progress (modal) and removal (settings tab) */
+.wpcf-gf-migration {
+    max-width: 960px;
+    margin-top: 16px;
+}
+.wpcf-gf-card {
+    background: #fff;
+    border: 1px solid #dcdcde;
+    border-radius: 4px;
+    padding: 20px 24px;
+    margin-bottom: 20px;
+}
+.wpcf-gf-card h2 {
+    margin-top: 0;
+}
+.wpcf-gf-danger {
+    border-left: 4px solid #d63638;
+}
+.wpcf-gf-checks {
+    margin: 0 0 16px;
+}
+.wpcf-gf-check {
+    padding-left: 22px;
+    position: relative;
+}
+.wpcf-gf-check::before {
+    position: absolute;
+    left: 0;
+    font-family: dashicons;
+    font-size: 16px;
+    line-height: 1.3;
+}
+.wpcf-gf-check.is-pass::before { content: "\f147"; color: #00a32a; }
+.wpcf-gf-check.is-fail::before { content: "\f335"; color: #d63638; }
+.wpcf-gf-check.is-warn::before { content: "\f534"; color: #dba617; }
+.wpcf-gf-check.is-info::before { content: "\f348"; color: #2271b1; }
+.wpcf-gf-mode {
+    margin: 12px 0;
+}
+.wpcf-gf-mode label {
+    display: block;
+    margin: 4px 0;
+}
+.wpcf-gf-warning {
+    color: #8a6d00;
+}
+.wpcf-gf-step {
+    margin: 10px 0;
+}
+.wpcf-gf-step-label {
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+.wpcf-gf-progress {
+    height: 8px;
+    background: #f0f0f1;
+    border-radius: 4px;
+    overflow: hidden;
+}
+.wpcf-gf-progress span {
+    display: block;
+    height: 100%;
+    background: #2271b1;
+    transition: width 0.3s ease;
+}
+.wpcf-gf-step.is-done .wpcf-gf-progress span {
+    background: #00a32a;
+}
+.wpcf-gf-step-meta {
+    color: #646970;
+    font-size: 12px;
+    margin-top: 2px;
+}
+.wpcf-gf-actions .button {
+    margin-right: 6px;
+}
+/* WP admin's .button sets display, which would override the hidden attribute. */
+.wpcf-gf-migration [hidden] {
+    display: none !important;
+}
+.wpcf-gf-actions .button.is-loading::before {
+    content: "";
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    margin-right: 6px;
+    vertical-align: -2px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: wpcf-gf-spin 0.7s linear infinite;
+}
+@keyframes wpcf-gf-spin {
+    to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .wpcf-gf-actions .button.is-loading::before {
+        animation-duration: 2s;
+    }
+}
+.wpcf-gf-errors ul {
+    max-height: 220px;
+    overflow: auto;
+    background: #fcf0f1;
+    padding: 8px 12px 8px 28px;
+    list-style: disc;
+}
+.wpcf-gf-columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+}
+.wpcf-gf-removal-locked {
+    font-style: italic;
+    color: #646970;
+}
+@media (max-width: 782px) {
+    .wpcf-gf-columns {
+        grid-template-columns: 1fr;
+    }
 }

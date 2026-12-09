@@ -35,6 +35,30 @@ define( 'WPCF_DIR_URL', plugin_dir_url( WPCF_FILE ) );
 define( 'WPCF_DIR_PATH', plugin_dir_path( WPCF_FILE ) );
 define( 'WPCF_BASENAME', plugin_basename( WPCF_FILE ) );
 /**
+ * Plugin environment: 'development' or 'production'.
+ * The build (npm run build) sets this to 'production' in the released copy.
+ */
+define( 'WPCF_ENV', 'development' );
+
+/**
+ * Version string for a plugin asset: the file's mtime in development
+ * (so rebuilt files bust the browser cache), WPCF_VERSION otherwise.
+ *
+ * @param string $relative_path Path relative to the plugin root, e.g. 'assets/css/dist/crowdfunding.css'.
+ * @return string
+ */
+if ( ! function_exists( 'wpcf_asset_version' ) ) {
+	function wpcf_asset_version( $relative_path ) {
+		if ( 'development' === WPCF_ENV ) {
+			$file = WPCF_DIR_PATH . ltrim( $relative_path, '/' );
+			if ( file_exists( $file ) ) {
+				return (string) @filemtime( $file );
+			}
+		}
+		return WPCF_VERSION;
+	}
+}
+/**
 * Load Text Domain Language
 */
 add_action( 'init', 'wpcf_language_load' );

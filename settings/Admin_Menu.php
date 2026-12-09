@@ -262,13 +262,23 @@ class Admin_Menu {
             }else{
                 include_once $default_file;
             }
-            wp_nonce_field( 'wpneo_settings_page_action', 'wpneo_settings_page_nonce_field' );
-            submit_button( null, 'primary', 'wpneo_admin_settings_submit_btn' );
-            ?>
-            <a href="javascript:;" class="button wpneo-crowdfunding-reset-btn"> 
-                <i class="dashicons dashicons-image-rotate"></i> 
-                <?php esc_html_e('Reset Settings', 'wp-crowdfunding'); ?>
-            </a>
+
+            /**
+             * Whether the tab gets the Save and Reset Settings buttons. Tabs with
+             * their own actions (e.g. Erase data after migration) return false.
+             *
+             * @param bool   $show        Default true.
+             * @param string $current_tab Current tab slug.
+             */
+            if ( apply_filters( 'wpcf_settings_tab_has_form_actions', true, $current_page ) ) :
+                wp_nonce_field( 'wpneo_settings_page_action', 'wpneo_settings_page_nonce_field' );
+                submit_button( null, 'primary', 'wpneo_admin_settings_submit_btn' );
+                ?>
+                <a href="javascript:;" class="button wpneo-crowdfunding-reset-btn">
+                    <i class="dashicons dashicons-image-rotate"></i>
+                    <?php esc_html_e('Reset Settings', 'wp-crowdfunding'); ?>
+                </a>
+            <?php endif; ?>
         </form>
         <?php
     }
