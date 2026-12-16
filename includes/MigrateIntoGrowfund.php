@@ -28,6 +28,8 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 			new GrowfundCleanupGuard();
 			add_filter( 'woocommerce_is_purchasable', array( $this, 'pause_pledging' ), 99, 2 );
 			add_action( 'admin_init', array( $this, 'mark_running' ) );
+			add_action( 'add_option_' . Migration::COMPLETED_OPTION, array( $this, 'reset_urls' ) );
+			add_action( 'update_option_' . Migration::COMPLETED_OPTION, array( $this, 'reset_urls' ) );
 			add_action( 'admin_menu', array( $this, 'register_page' ), 99 );
 			add_action( 'admin_menu', array( $this, 'register_housekeeping' ), 100 );
 			// Cleaning up the old data lives in Growfund, so drop the settings tab the migration adds.
@@ -48,6 +50,14 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 		protected function is_migration_screen() {
 			$screen = get_current_screen();
 			return $screen && false !== strpos( $screen->id, self::PAGE_SLUG );
+		}
+
+		/**
+		 * Growfund builds its URL rules when it is activated, before its campaign type exists. Clear them
+		 * once the migration has finished, so WordPress rebuilds them and campaign pages can be found.
+		 */
+		public function reset_urls() {
+			delete_option( 'rewrite_rules' );
 		}
 
 		/* ---------- Pledging pause ---------- */
