@@ -1,0 +1,330 @@
+/* Growfund banner and full-screen migration screens. */
+/* Growfund-style migration UI */
+.wpcf-gf-notice,.wpcf-gf-wrap{--gf-green:#2a7449;--gf-green-dark:#1f5a38;--gf-green-soft:#eaf6ee;--gf-ink:#111827;--gf-muted:#6b7280;--gf-line:#e5e7eb;--gf-bg:#f9fafb;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+.wpcf-gf-notice *,.wpcf-gf-wrap *{box-sizing:border-box}
+
+/* Buttons */
+.wpcf-gf-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 16px;border-radius:6px;border:1px solid transparent;font:500 14px/1 inherit;font-family:inherit;text-decoration:none;cursor:pointer;transition:background .2s,border-color .2s}
+.wpcf-gf-btn .dashicons{font-size:16px;width:16px;height:16px}
+.wpcf-gf-btn--primary,.wpcf-gf-btn--primary:visited,.wpcf-gf-btn--primary:focus{background:var(--gf-green);color:#fff}
+.wpcf-gf-btn--primary:hover{background:var(--gf-green-dark);color:#fff}
+.wpcf-gf-btn--primary:disabled{opacity:.5;cursor:not-allowed}
+.wpcf-gf-btn--ghost,.wpcf-gf-btn--ghost:visited{background:#fff;border-color:var(--gf-line);color:var(--gf-ink)}
+.wpcf-gf-btn--ghost:hover{background:#f3f4f6;color:var(--gf-ink)}
+.wpcf-gf-btn--lg{height:44px;padding:0 22px;font-size:15px}
+.wpcf-gf-link{color:var(--gf-green);font-size:14px;font-weight:500;text-decoration:none}
+.wpcf-gf-link:hover{color:var(--gf-green-dark);text-decoration:underline}
+
+/* Banner (plugins page + plugin screens) */
+.wpcf-gf-notice{display:grid;grid-template-columns:200px 1fr;overflow:hidden;padding:0!important;margin:16px 20px 8px 2px;background:#fff;border:1px solid var(--gf-line);border-left:1px solid var(--gf-line);border-radius:10px;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+.wpcf-gf-notice__art{width:100%;height:100%;min-height:104px;object-fit:cover;display:block}
+.wpcf-gf-notice__body{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:14px 20px}
+.wpcf-gf-notice__text h3{margin:0 0 4px;padding:0;font-size:16px;line-height:24px;font-weight:600;color:var(--gf-ink)}
+.wpcf-gf-notice__text p{margin:0;max-width:640px;font-size:13px;line-height:20px;color:var(--gf-muted)}
+.wpcf-gf-notice__actions{display:flex;align-items:center;gap:8px;flex:none}
+.wpcf-gf-notice__close{width:38px;height:38px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--gf-line);border-radius:6px;background:var(--gf-bg);color:var(--gf-muted);cursor:pointer}
+.wpcf-gf-notice__close:hover{background:#f3f4f6;color:var(--gf-ink)}
+
+/* Migration screen */
+.wpcf-gf-wrap{max-width:720px;margin:32px auto}
+.wpcf-gf-card{background:#fff;border:1px solid var(--gf-line);border-radius:16px;box-shadow:0 8px 24px rgba(16,24,40,.06);overflow:hidden}
+.wpcf-gf-view{display:none}
+.wpcf-gf-view.is-active{display:block;animation:wpcf-gf-in .25s ease}
+@keyframes wpcf-gf-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.wpcf-gf-hero{display:block;width:100%;height:190px;object-fit:cover}
+.wpcf-gf-hero--party{height:230px;object-fit:contain;background:var(--gf-green-soft)}
+.wpcf-gf-hero--error{height:210px;object-fit:contain;background:#fef2f2}
+.wpcf-gf-content{padding:32px 40px 36px}
+.wpcf-gf-center{text-align:center}
+.wpcf-gf-content h1{margin:0 0 8px;padding:0;font-size:26px;line-height:34px;font-weight:600;letter-spacing:-.02em;color:var(--gf-ink)}
+.wpcf-gf-lead{margin:0 0 24px;font-size:15px;line-height:24px;color:var(--gf-muted)}
+.wpcf-gf-muted{margin:18px 0 0;font-size:13px;line-height:20px;color:var(--gf-muted)}
+
+.wpcf-gf-stats{list-style:none;margin:0 0 20px;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.wpcf-gf-stats li{margin:0;padding:16px;background:var(--gf-bg);border:1px solid var(--gf-line);border-radius:10px;display:flex;flex-direction:column;gap:2px}
+.wpcf-gf-stats strong{font-size:26px;line-height:32px;font-weight:600;color:var(--gf-ink)}
+.wpcf-gf-stats span{font-size:13px;color:var(--gf-muted)}
+
+.wpcf-gf-callout{display:flex;gap:12px;align-items:flex-start;margin:0 0 20px;padding:14px 16px;background:var(--gf-green-soft);border:1px solid #cfe8d8;border-radius:10px}
+.wpcf-gf-callout .dashicons{flex:none;color:var(--gf-green-dark);font-size:22px;width:22px;height:22px;margin-top:1px}
+.wpcf-gf-callout div{display:flex;flex-direction:column;gap:2px;font-size:13px;line-height:20px;color:#1f5133}
+.wpcf-gf-callout strong{font-size:14px;color:#14391f}
+
+.wpcf-gf-checks{list-style:none;margin:0 0 28px;padding:0;display:flex;flex-direction:column;gap:8px}
+.wpcf-gf-checks li{margin:0;display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:20px;color:var(--gf-ink)}
+.wpcf-gf-checks .dashicons{flex:none;font-size:18px;width:18px;height:18px}
+.wpcf-gf-checks .is-ok .dashicons{color:var(--gf-green)}
+.wpcf-gf-checks .is-warn{color:#92400e}.wpcf-gf-checks .is-warn .dashicons{color:#d97706}
+
+.wpcf-gf-actions{display:flex;align-items:center;gap:20px}
+.wpcf-gf-actions--center{justify-content:center;gap:12px}
+
+/* Progress */
+.wpcf-gf-steps{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column}
+.wpcf-gf-steps>li{margin:0;display:flex;gap:14px;padding:14px 0;border-top:1px solid var(--gf-line)}
+.wpcf-gf-steps>li:first-child{border-top:0}
+.wpcf-gf-steps>li>div{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0}
+.wpcf-gf-steps strong{font-size:15px;font-weight:500;color:var(--gf-muted)}
+.wpcf-gf-steps small{font-size:13px;color:var(--gf-muted);min-height:0}
+.wpcf-gf-steps small:empty{display:none}
+.wpcf-gf-ico{flex:none;width:24px;height:24px;border-radius:50%;border:2px solid #d1d5db;position:relative;margin-top:1px}
+.wpcf-gf-bar{display:none;height:6px;margin-top:8px;background:#e5e7eb;border-radius:99px;overflow:hidden}
+.wpcf-gf-bar i{display:block;height:100%;width:0;background:var(--gf-green);border-radius:99px;transition:width .3s ease}
+.wpcf-gf-steps>li.is-running .wpcf-gf-bar,.wpcf-gf-steps>li.is-done .wpcf-gf-bar{display:block}
+.wpcf-gf-steps>li.is-running strong,.wpcf-gf-steps>li.is-done strong{color:var(--gf-ink)}
+.wpcf-gf-steps>li.is-running .wpcf-gf-ico{border-color:#cfe8d8;border-top-color:var(--gf-green);animation:wpcf-gf-spin .8s linear infinite}
+.wpcf-gf-steps>li.is-done .wpcf-gf-ico{background:var(--gf-green);border-color:var(--gf-green)}
+.wpcf-gf-steps>li.is-done .wpcf-gf-ico::after{content:"";position:absolute;left:6px;top:2px;width:6px;height:11px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.wpcf-gf-steps>li.is-error .wpcf-gf-ico{background:#dc2626;border-color:#dc2626}
+.wpcf-gf-steps>li.is-error .wpcf-gf-ico::after{content:"!";position:absolute;inset:0;color:#fff;font:700 13px/20px inherit;text-align:center}
+@keyframes wpcf-gf-spin{to{transform:rotate(360deg)}}
+
+@media (max-width:782px){.wpcf-gf-notice{grid-template-columns:1fr}.wpcf-gf-notice__art{height:90px}.wpcf-gf-notice__body{flex-direction:column;align-items:flex-start}.wpcf-gf-content{padding:24px 20px}.wpcf-gf-stats{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.wpcf-gf-view.is-active,.wpcf-gf-ico{animation:none!important}}
+.wpcf-gf-notice a.wpcf-gf-btn--primary,.wpcf-gf-wrap a.wpcf-gf-btn--primary{color:#fff!important}
+.wpcf-gf-notice a.wpcf-gf-btn--ghost,.wpcf-gf-wrap a.wpcf-gf-btn--ghost{color:#111827!important}
+.wpcf-gf-notice a.wpcf-gf-btn:focus{box-shadow:0 0 0 3px rgba(51,140,88,.25);outline:0}
+.wpcf-gf-notice a.wpcf-gf-btn,.wpcf-gf-wrap a.wpcf-gf-btn,.wpcf-gf-notice a.wpcf-gf-btn:hover,.wpcf-gf-wrap a.wpcf-gf-btn:hover,.wpcf-gf-notice a.wpcf-gf-btn:focus,.wpcf-gf-wrap a.wpcf-gf-btn:focus{text-decoration:none!important}
+
+/* Growfund mark */
+.wpcf-gf-brand{display:block;width:28px;height:28px}
+.wpcf-gf-content>.wpcf-gf-brand{margin:0 0 14px}
+.wpcf-gf-center>.wpcf-gf-brand{margin-left:auto;margin-right:auto}
+.wpcf-gf-notice__text h3{display:flex;align-items:center;gap:8px}
+.wpcf-gf-notice__text .wpcf-gf-brand{width:22px;height:22px;flex:none}
+
+/* Wordmark header (white wordmark, so it sits on Growfund dark green) */
+.wpcf-gf-topbar{display:flex;align-items:center;padding:16px 40px;background:#0b4f27}
+.wpcf-gf-topbar img{display:block;height:26px;width:auto}
+@media (max-width:782px){.wpcf-gf-topbar{padding:14px 20px}}
+
+.wpcf-gf-actions{flex-wrap:wrap}
+.wpcf-gf-notice__text .wpcf-gf-link{margin-left:6px;white-space:nowrap}
+
+/* Neutral info callout (why migrate) */
+.wpcf-gf-callout--info{background:var(--gf-bg);border-color:var(--gf-line)}
+.wpcf-gf-callout--info .dashicons{color:var(--gf-muted)}
+.wpcf-gf-callout--info div{color:var(--gf-muted)}
+.wpcf-gf-callout--info strong{color:var(--gf-ink)}
+
+.wpcf-gf-topbar{justify-content:space-between;gap:16px}
+.wpcf-gf-topbar__tag{color:#fff;font-size:14px;font-weight:500;line-height:20px;text-align:right;padding:6px 12px;border:1px solid rgba(255,255,255,.35);border-radius:99px;background:rgba(255,255,255,.08);white-space:nowrap}
+@media (max-width:520px){.wpcf-gf-topbar{flex-wrap:wrap}.wpcf-gf-topbar__tag{white-space:normal;text-align:left}}
+
+a.wpcf-gf-topbar__tag,a.wpcf-gf-topbar__tag:visited{color:#fff!important;text-decoration:none!important;transition:background .2s,border-color .2s}
+a.wpcf-gf-topbar__tag:hover,a.wpcf-gf-topbar__tag:focus{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.7);color:#fff!important;outline:0}
+a.wpcf-gf-topbar__tag:focus-visible{box-shadow:0 0 0 3px rgba(255,255,255,.35)}
+
+.wpcf-gf-hero--error{background:#efefef}
+
+/* Failure shown in context (progress list stays visible) */
+.wpcf-gf-steps>li.is-error strong{color:#b91c1c}
+.wpcf-gf-steps>li.is-error small{color:#b91c1c;display:block}
+.wpcf-gf-alert{margin-top:20px;padding:20px;border:1px solid #fecaca;background:#fef2f2;border-radius:12px;display:flex;flex-direction:column;gap:16px}
+.wpcf-gf-alert[hidden]{display:none}
+.wpcf-gf-alert__msg{display:flex;gap:12px;align-items:flex-start}
+.wpcf-gf-alert__msg .dashicons{flex:none;color:#dc2626;font-size:22px;width:22px;height:22px;margin-top:1px}
+.wpcf-gf-alert__msg div{display:flex;flex-direction:column;gap:2px;font-size:14px;line-height:21px;color:#7f1d1d}
+.wpcf-gf-alert__msg strong{font-size:14px;color:#450a0a}
+.wpcf-gf-alert .wpcf-gf-actions{gap:12px}
+.wpcf-gf-alert .wpcf-gf-muted{margin:0;color:#7f1d1d;opacity:.8}
+
+.wpcf-gf-btn.wpcf-gf-btn--lg .dashicons{font-size:18px;width:18px;height:18px}
+
+/* Accessibility: white-on-green and green-on-white text must reach 4.5:1 (WCAG AA).
+   #2a7449 is 5.69:1; brand #338c58 is only 4.17:1, so it is kept for non-text use only. */
+.wpcf-gf-notice a.wpcf-gf-link,.wpcf-gf-wrap a.wpcf-gf-link{color:var(--gf-green)!important;text-decoration:underline!important;text-underline-offset:2px;font-weight:500}
+.wpcf-gf-notice a.wpcf-gf-link:hover,.wpcf-gf-wrap a.wpcf-gf-link:hover{color:var(--gf-green-dark)!important}
+.wpcf-gf-notice__text .wpcf-gf-link{margin-left:0;white-space:normal}
+.wpcf-gf-notice__text p{font-size:14px;line-height:22px}
+.wpcf-gf-notice__text h3{margin-bottom:6px}
+.wpcf-gf-btn:focus-visible,.wpcf-gf-notice__close:focus-visible,.wpcf-gf-link:focus-visible{outline:2px solid var(--gf-green);outline-offset:2px;box-shadow:none}
+.wpcf-gf-notice__close{color:#4b5563}
+
+.wpcf-gf-verified{display:inline-flex;align-items:center;gap:8px;margin:0 0 16px;padding:8px 14px;border-radius:99px;background:var(--gf-green-soft);color:#14391f;font-size:13px;font-weight:500}
+.wpcf-gf-verified::before{content:"\f147";font-family:dashicons;color:var(--gf-green);font-size:18px;line-height:1}
+.wpcf-gf-verified[hidden]{display:none}
+
+.wpcf-gf-callout--warn{background:#fffbeb;border-color:#fde68a}
+.wpcf-gf-callout--warn .dashicons{color:#b45309}
+.wpcf-gf-callout--warn div,.wpcf-gf-callout--warn strong{color:#78350f}
+
+/* Banner layout: text, then actions underneath; close button in the corner */
+.wpcf-gf-notice{position:relative}
+.wpcf-gf-notice__body{flex-direction:column;align-items:flex-start;justify-content:center;gap:14px;padding:18px 56px 18px 24px}
+.wpcf-gf-notice__actions{gap:10px}
+.wpcf-gf-notice__close{position:absolute;top:10px;right:10px;width:32px;height:32px;border-color:transparent;background:transparent}
+.wpcf-gf-notice__close:hover{background:#f3f4f6}
+.wpcf-gf-notice .wpcf-gf-btn{height:36px}
+.wpcf-gf-notice__text p{max-width:720px}
+
+/* Banner art: keep the Growfund "g" in view at any banner height.
+   The artwork is 868x384 with the logo on the right, so anchor the crop to the right. */
+.wpcf-gf-notice{grid-template-columns:clamp(200px,30%,320px) 1fr}
+.wpcf-gf-notice__art{object-fit:cover;object-position:78% 50%}
+@media (max-width:782px){.wpcf-gf-notice{grid-template-columns:1fr}.wpcf-gf-notice__art{height:120px;object-position:72% 50%}}
+
+/* Small screens: the artwork cannot show the whole logo in a short strip, so hide it. */
+@media (max-width:782px){.wpcf-gf-notice__art{display:none}.wpcf-gf-notice__body{padding:18px 52px 18px 18px}}
+
+.wpcf-gf-twocol{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 20px}
+.wpcf-gf-twocol .wpcf-gf-callout{margin:0}
+@media (max-width:640px){.wpcf-gf-twocol{grid-template-columns:1fr}}
+
+/* Buttons: never wrap a label; drop to the next row when space runs out. */
+.wpcf-gf-btn{white-space:nowrap}
+.wpcf-gf-notice__actions{flex-wrap:wrap}
+@media (max-width:480px){.wpcf-gf-notice__actions{width:100%}.wpcf-gf-notice__actions .wpcf-gf-btn{flex:1 1 auto}}
+
+/* Phones: keep the three counts in one row instead of a tall column. */
+@media (max-width:782px){.wpcf-gf-stats{grid-template-columns:repeat(3,1fr);gap:8px}.wpcf-gf-stats li{padding:12px 10px}.wpcf-gf-stats strong{font-size:22px;line-height:28px}.wpcf-gf-stats span{font-size:12px}}
+
+/* Banner v3: no illustration. A soft logo tile beside the text, on a clean white card. */
+.wpcf-gf-notice{display:flex!important;align-items:flex-start;gap:16px;padding:20px 20px 20px 20px!important;grid-template-columns:none}
+.wpcf-gf-notice__logo{flex:none;width:48px;height:48px;border-radius:12px;background:#eaf6ee;display:flex;align-items:center;justify-content:center}
+.wpcf-gf-notice__logo img{display:block;width:28px;height:28px}
+.wpcf-gf-notice__body{flex:1;min-width:0;padding:0 36px 0 0!important;gap:14px}
+.wpcf-gf-notice__text h3{margin:2px 0 6px}
+.wpcf-gf-notice__close{top:12px;right:12px}
+@media (max-width:782px){.wpcf-gf-notice{gap:12px;padding:16px!important}.wpcf-gf-notice__logo{width:40px;height:40px;border-radius:10px}.wpcf-gf-notice__logo img{width:22px;height:22px}.wpcf-gf-notice__body{padding:0 28px 0 0!important}}
+@media (max-width:480px){.wpcf-gf-notice{flex-direction:column;gap:10px}.wpcf-gf-notice__body{padding-right:0!important}.wpcf-gf-notice__close{top:10px;right:10px}}
+
+/* Banner v4 (invitation): text on the left, the old-to-new artwork on the right, uncropped. */
+.wpcf-gf-notice--promo{align-items:center;gap:28px;padding:20px 24px!important}
+.wpcf-gf-notice--promo .wpcf-gf-notice__body{padding:0!important;gap:16px}
+.wpcf-gf-notice--promo .wpcf-gf-notice__text h3{margin:0 0 6px}
+.wpcf-gf-notice--promo .wpcf-gf-notice__text p{max-width:560px}
+.wpcf-gf-notice__promo-art{flex:none;display:block;width:300px;max-width:38%;height:auto;border-radius:12px}
+.wpcf-gf-notice--promo .wpcf-gf-notice__close{top:10px;right:10px;background:rgba(255,255,255,.9);border-radius:99px;border:0;color:#27272a}
+.wpcf-gf-notice--promo .wpcf-gf-notice__close:hover{background:#fff}
+@media (max-width:782px){
+  .wpcf-gf-notice--promo{flex-direction:column-reverse;align-items:stretch;gap:14px;padding:14px!important}
+  .wpcf-gf-notice__promo-art{width:100%;max-width:none}
+  .wpcf-gf-notice--promo .wpcf-gf-notice__body{padding:0 2px 4px!important}
+}
+/* Full-screen migration wizard in Growfund's style: dark green backdrop, white wordmark, a 16px card,
+   three progress bars.
+   To change the backdrop colour, set --gfw-bg on .gfw (default #123524), or use the
+   'wpcf_growfund_wizard_background' PHP filter. Growfund's own wizard uses #406B52. */
+body.wpcf-gf-wizard-page{overflow:hidden}
+body.wpcf-gf-wizard-page #wpfooter{display:none}
+
+.gfw{--gf-green:#2a7449;--gf-green-dark:#1f5a38;--gf-ink:#18181b;--gf-muted:#52525b;--gf-line:#e4e4e7;
+  position:fixed;inset:0;z-index:100000;background:var(--gfw-bg,#123524);overflow:auto;
+  font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--gf-ink)}
+.gfw *{box-sizing:border-box}
+.gfw__inner{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 24px}
+.gfw__top,#wpcf-gf-card{width:100%;max-width:580px}
+.gfw__top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}
+.gfw__logo{display:block;height:24px;width:auto}
+
+/* One centred card */
+.gfw__grid{display:none}
+.gfw .gfw__grid.is-active{display:block;animation:wpcf-gf-in .25s ease}
+.gfw__panel{position:relative;background:#fff;border-radius:16px;padding:32px;overflow:hidden;box-shadow:0 20px 25px -5px rgba(0,0,0,.1),0 8px 10px -6px rgba(0,0,0,.1)}
+
+/* Right card: content */
+.gfw__main{display:flex;flex-direction:column}
+.gfw__bars{display:flex;gap:6px;margin-bottom:20px}
+.gfw__bars i{display:block;width:36px;height:4px;border-radius:99px;background:rgba(24,24,27,.1)}
+.gfw__bars i.on{background:#328b57}
+.gfw__title{margin:0 0 8px;padding:0;font-size:20px;line-height:28px;font-weight:600;color:var(--gf-ink)}
+.gfw__lead{margin:0 0 16px;font-size:14px;line-height:21px;color:var(--gf-muted)}
+.gfw__hint{margin:0 0 4px;font-size:13px;line-height:19px;color:var(--gf-muted)}
+.gfw__links{margin:0 0 8px;font-size:13px}
+
+.gfw__stats{list-style:none;margin:0 0 16px;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.gfw__stats li{margin:0;padding:10px 12px;background:#fafafa;border:1px solid var(--gf-line);border-radius:8px}
+.gfw__stats strong{display:block;font-size:20px;line-height:26px;font-weight:600;color:var(--gf-ink)}
+.gfw__stats span{font-size:12px;color:var(--gf-muted)}
+
+.gfw__facts{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:12px}
+.gfw__facts li{display:flex;gap:10px;margin:0;font-size:13px;line-height:19px;color:var(--gf-muted)}
+.gfw__facts li strong{color:var(--gf-ink);font-weight:600}
+.gfw__facts .dashicons{flex:none;margin-top:1px;width:18px;height:18px;font-size:18px;color:var(--gf-green)}
+.gfw__facts li:nth-child(4) .dashicons{color:#71717a}
+.gfw__facts li.is-warn,.gfw__facts li.is-warn strong{color:#78350f}
+.gfw__facts li.is-warn .dashicons{color:#b45309}
+.gfw__note{display:flex;gap:10px;margin:0 0 16px;padding:12px;border-radius:8px;font-size:13px;line-height:19px}
+.gfw__note .dashicons{flex:none;width:18px;height:18px;font-size:18px}
+.gfw__note--warn{background:#fffbeb;border:1px solid #fde68a;color:#78350f}
+.gfw__note--warn .dashicons{color:#b45309}
+
+.gfw__actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:auto;padding-top:16px}
+.gfw__actions--start{justify-content:flex-start;margin-top:0;padding-top:0}
+
+/* Buttons, to Growfund's 36px / 6px spec */
+.gfw .wpcf-gf-btn{height:36px;padding:0 16px;border-radius:6px;font-size:14px;gap:6px}
+.gfw .wpcf-gf-btn .dashicons{font-size:16px;width:16px;height:16px}
+.gfw a.wpcf-gf-btn--primary,.gfw a.wpcf-gf-btn--primary:visited,.gfw a.wpcf-gf-btn--primary:hover,.gfw a.wpcf-gf-btn--primary:focus{color:#fff!important}
+.gfw .wpcf-gf-btn--primary{background:var(--gf-green)}
+.gfw .wpcf-gf-btn--primary:hover:not(:disabled){background:var(--gf-green-dark)}
+.gfw .wpcf-gf-btn--text,.gfw a.wpcf-gf-btn--text:visited{background:transparent;border-color:transparent;color:#333!important}
+.gfw .wpcf-gf-btn--text:hover{background:#f4f4f5}
+.gfw a.wpcf-gf-btn{text-decoration:none!important}
+.gfw a.wpcf-gf-link{color:var(--gf-green)!important;text-decoration:underline!important;text-underline-offset:2px;font-weight:500}
+
+/* Progress list, tightened to fit the card */
+.gfw .wpcf-gf-steps{margin:4px 0 0}
+.gfw .wpcf-gf-steps>li{padding:8px 0;gap:12px}
+.gfw .wpcf-gf-steps strong{font-size:14px}
+.gfw .wpcf-gf-steps small{font-size:12px}
+.gfw .wpcf-gf-ico{width:20px;height:20px;margin-top:0}
+.gfw .wpcf-gf-steps>li.is-done .wpcf-gf-ico::after{left:5px;top:1px;width:5px;height:9px}
+.gfw .wpcf-gf-steps>li.is-error .wpcf-gf-ico::after{font-size:12px;line-height:16px}
+.gfw .wpcf-gf-alert{margin-top:12px;padding:16px;gap:12px}
+.gfw .wpcf-gf-verified{margin:0 0 12px}
+
+@media (max-width:860px){
+  .gfw__inner{justify-content:flex-start;padding:20px 16px}
+  .gfw__panel{padding:24px 20px}
+  .gfw__top{flex-wrap:wrap}
+}
+@media (max-width:480px){
+  .gfw__stats strong{font-size:18px}
+  .gfw__actions{flex-wrap:wrap}
+  .gfw__actions .wpcf-gf-btn{flex:1 1 auto}
+}
+
+/* Rebrand artwork across the top of the first card (full bleed, rounded by the card). */
+.gfw__hero{display:block;width:calc(100% + 64px);max-width:none;height:auto;margin:-32px -32px 24px}
+@media (max-width:860px){.gfw__hero{width:calc(100% + 40px);margin:-24px -20px 20px}}
+
+/* The blog link only belongs on the first screen. While migrating, if it fails, and on the success screen it is hidden. */
+.gfw[data-view="running"] .wpcf-gf-topbar__tag,.gfw[data-view="done"] .wpcf-gf-topbar__tag,.gfw[data-view="congrats"] .wpcf-gf-topbar__tag{display:none}
+
+/* Success screen: result tiles + one confirmation line */
+.gfw__result{margin:0 0 16px}
+.gfw__result[hidden]{display:none}
+.gfw__result .gfw__stats{grid-template-columns:1fr 1fr 1.5fr;margin-bottom:10px}
+.gfw__verified{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;font-weight:500;color:#14532d}
+.gfw__verified .dashicons{flex:none;width:18px;height:18px;font-size:18px;color:var(--gf-green)}
+
+/* Icon alignment: the label's line height equals the icon's height (20px), so their centres coincide. */
+.gfw .wpcf-gf-steps strong{line-height:20px}
+.gfw .wpcf-gf-steps small{line-height:18px;margin-top:2px}
+.gfw .wpcf-gf-steps>li{align-items:flex-start}
+
+/* Fact rows: 18px icon vs 19px line -> half a pixel of offset puts the centres together. */
+.gfw__facts .dashicons{margin-top:.5px}
+/* Failure panel: 20px icon vs 21px line. */
+.gfw .wpcf-gf-alert__msg .dashicons{width:20px;height:20px;font-size:20px;margin-top:.5px}
+
+/* Failure panel extras */
+.gfw [hidden]{display:none!important}
+.gfw__errlist{margin:6px 0 0;padding:0 0 0 18px;list-style:disc;font-size:13px;line-height:19px;color:#7f1d1d}
+.gfw__errlist li{margin:0 0 2px}
+.gfw__copy{display:inline-flex;align-items:center;gap:6px;margin:0;padding:0;border:0;background:none;font:500 13px/20px inherit;font-family:inherit;color:var(--gf-green);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.gfw__copy:hover{color:var(--gf-green-dark)}
+.gfw__copy svg{flex:none;display:block;width:16px;height:16px}
+.gfw__copy .gfw__ico-done{display:none}
+.gfw__copy.is-copied .gfw__ico-copy{display:none}
+.gfw__copy.is-copied .gfw__ico-done{display:block}
+.gfw__copy:focus-visible{outline:2px solid var(--gf-green);outline-offset:2px}
+
+/* Live step progress and warnings */
+.gfw__rows{margin:0 0 16px;padding:0;list-style:none;border:1px solid #e4e7ec;border-radius:10px}
+.gfw__rows li{display:flex;justify-content:space-between;gap:12px;margin:0;padding:8px 14px;font-size:13px;line-height:20px;border-bottom:1px solid #eef0f3}
+.gfw__rows li:last-child{border-bottom:0}
+
+.gfw .wpcf-gf-steps>li{padding:6px 0}

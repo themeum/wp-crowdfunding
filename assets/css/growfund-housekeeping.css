@@ -1,0 +1,35 @@
+/* Growfund → Housekeeping */
+.gfh{max-width:760px}
+.gfh__title{font-size:22px!important;font-weight:600;color:#101828}
+.gfh__lead{margin:4px 0 20px;font-size:14px;color:#667085}
+.gfh .wpcf-gf-migration{max-width:none;margin:0}
+.gfh__card{background:#fff;border:1px solid #e4e7ec;border-radius:12px;padding:20px 24px;margin:0 0 16px}
+.gfh__card h2{margin:0 0 4px;font-size:15px;color:#101828}
+.gfh__card[hidden],.gfh [hidden]{display:none!important}
+.gfh__muted{margin:0 0 12px;font-size:13px;color:#667085}
+.gfh__links{display:flex;flex-wrap:wrap;gap:8px;margin:0}
+.gfh__link{display:inline-block;padding:7px 12px;border:1px solid #e4e7ec;border-radius:8px;text-decoration:none;color:#101828;font-weight:500}
+.gfh__link:hover{border-color:#2a7449;color:#2a7449}
+.gfh__tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 12px}
+.gfh__tiles li{margin:0;border:1px solid #e4e7ec;border-radius:10px;padding:10px 12px;background:#f9fafb}
+.gfh__tiles strong{display:block;font-size:18px;color:#101828}
+.gfh__tiles span{font-size:12px;color:#667085}
+.gfh__details{margin:0 0 14px}
+.gfh__details summary{cursor:pointer;font-weight:500;color:#2a7449}
+.gfh__columns{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:8px}
+.gfh__columns h3{margin:0 0 4px;font-size:13px}
+.gfh__columns ul{margin:0 0 0 16px;list-style:disc;font-size:13px;color:#475467}
+.gfh__ack{display:flex;gap:8px;align-items:flex-start;margin:0 0 16px;font-size:13px;line-height:20px}
+/* WordPress nudges checkboxes upwards for inline text; here the box lines up with the first line. */
+.gfh .gfh__ack input[type=checkbox]{flex:none;width:16px;height:16px;min-width:16px;margin:2px 0 0}
+.gfh .gfh__ack input[type=checkbox]:checked::before{width:18px;height:18px;margin:-2px 0 0 -2px}
+.gfh__fields{max-width:320px}
+.gfh__fields p{margin:0 0 12px}
+.gfh__fields label{display:block;margin-bottom:4px;font-weight:600;font-size:13px}
+.gfh__fields input{width:100%;min-height:38px}
+.gfh .button.gfh__delete{background:#b42318;border-color:#b42318;color:#fff;min-height:38px;padding:0 16px;border-radius:8px}
+.gfh .button.gfh__delete:hover{background:#912018;color:#fff}
+.gfh .button.gfh__delete:disabled{background:#f2f4f7!important;border-color:#e4e7ec!important;color:#98a2b3!important}
+.gfh .button-primary{background:#2a7449;border-color:#2a7449}
+@media (max-width:782px){.gfh__tiles{grid-template-columns:repeat(2,1fr)}.gfh__columns{grid-template-columns:1fr}}
+
