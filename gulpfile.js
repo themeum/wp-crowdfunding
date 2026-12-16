@@ -59,7 +59,7 @@ gulp.task('pack-js', function () {
 
 gulp.task('minify-css', () => {
 	return gulp
-		.src(['assets/css/crowdfunding.css', 'assets/css/crowdfunding-front.css', 'assets/css/migrate-to-growfund.css'])
+		.src(['assets/css/crowdfunding.css', 'assets/css/crowdfunding-front.css', 'assets/css/migrate-to-growfund.css', 'assets/css/migrate-wizard.css'])
 		.pipe(cleanCSS())
 		.pipe(gulp.dest('assets/css/dist'));
 });

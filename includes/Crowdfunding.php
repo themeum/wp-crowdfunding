@@ -62,6 +62,10 @@ final class Crowdfunding {
 				require_once WPCF_DIR_PATH.'includes/MigrateIntoGrowfund.php';
 				$migrate_into_growfund = new \WPCF\MigrateIntoGrowfund();
 
+				require_once WPCF_DIR_PATH.'includes/GrowfundRollback.php';
+				$growfund_rollback = new \WPCF\GrowfundRollback();
+				add_action( 'admin_notices', array( $growfund_rollback, 'render_rollback_notice' ) );
+
 				$growfund_file = WP_PLUGIN_DIR.'/growfund/growfund.php';
 				
 				if ( ! file_exists( $growfund_file ) || ! is_plugin_active( 'growfund/growfund.php' ) ) {
