@@ -46,7 +46,7 @@ class Gutenberg{
             'wpcf-block-script-js',
             WPCF_DIR_URL . 'assets/js/blocks.min.js', 
             array( 'wp-blocks', 'wp-i18n', 'wp-element', 'wp-editor' ),
-            WPCF_VERSION,
+            wpcf_asset_version( 'assets/js/blocks.min.js' ),
             true
         );
 
