@@ -292,7 +292,8 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Steps\Campaign_Step' ) ) {
 			$data = array(
 				'title'                  => $product->post_title,
 				'slug'                   => $product->post_name,
-				'description'            => '' !== trim( (string) $product->post_excerpt ) ? wpautop( $product->post_excerpt ) : wpautop( $product->post_content ),
+				// Growfund shows the description as plain text, so any markup would appear on the page.
+				'description'            => trim( wp_strip_all_tags( strip_shortcodes( '' !== trim( (string) $product->post_excerpt ) ? $product->post_excerpt : $product->post_content ) ) ),
 				'fundraiser_id'          => (int) $product->post_author,
 				'story'                  => wpautop( $product->post_content ),
 				'images'                 => $images,
