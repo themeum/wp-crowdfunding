@@ -1,4 +1,5 @@
 var gulp = require('gulp'),
+	sass = require('gulp-sass'),
 	rename = require('gulp-rename'),
 	prefix = require('gulp-autoprefixer'),
 	plumber = require('gulp-plumber'),
@@ -12,7 +13,6 @@ var gulp = require('gulp'),
 	cleanCSS = require('gulp-clean-css'),
 	fs = require('fs'),
 	path = require('path'),
-	setEnv = require('./scripts/set-env'),
 	versionNumber = '';
 
 try {
@@ -52,14 +52,14 @@ gulp.task('makepot', function () {
 
 gulp.task('pack-js', function () {
 	return gulp
-		.src(['assets/js/migrate-to-growfund.js', 'assets/js/growfund-migration.js', 'assets/js/crowdfunding-front.js', 'assets/js/crowdfunding.js', 'assets/js/mce-button.js'])
+		.src(['assets/js/migrate-to-growfund.js', 'assets/js/crowdfunding-front.js', 'assets/js/crowdfunding.js', 'assets/js/mce-button.js'])
 		.pipe(minify({ ext: '.min.js' }))
 		.pipe(gulp.dest('assets/js/dist'));
 });
 
 gulp.task('minify-css', () => {
 	return gulp
-		.src(['assets/css/crowdfunding.css', 'assets/css/crowdfunding-front.css', 'assets/css/migrate-to-growfund.css'])
+		.src(['assets/css/crowdfunding.css', 'assets/css/crowdfunding-front.css', 'assets/css/migrate-to-growfund.css', 'assets/css/migrate-wizard.css'])
 		.pipe(cleanCSS())
 		.pipe(gulp.dest('assets/css/dist'));
 });
@@ -100,7 +100,6 @@ gulp.task('copy', function () {
 			'!./webpack.config.js',
 			'!./webpack.production.config.js',
 			'!./reactjs/**',
-			'!./scripts/**',
 			'!./readme.md',
 			'!./README.md',
 			'!.DS_Store',
@@ -110,16 +109,6 @@ gulp.task('copy', function () {
 			'!./package-lock.json',
 		])
 		.pipe(gulp.dest('build/wp-crowdfunding/'));
-});
-
-// Switch the copied plugin to production. The source tree stays 'development'.
-gulp.task('set-production-env', function (done) {
-	try {
-		setEnv('production', 'build/wp-crowdfunding/wp-crowdfunding.php');
-		done();
-	} catch (err) {
-		done(err);
-	}
 });
 
 gulp.task('make-zip', function () {
@@ -146,7 +135,6 @@ exports.build = gulp.series(
 	'pack-js',
 	'minify-css',
 	'copy',
-	'set-production-env',
 	'make-zip',
 );
 
