@@ -367,6 +367,8 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Growfund' ) ) {
 				}
 			}
 
+			self::carry_share_buttons();
+
 			$country = 'US';
 			$store   = (string) get_option( 'woocommerce_default_country', 'US' );
 			if ( '' !== $store ) {
@@ -401,6 +403,30 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Growfund' ) ) {
 
 			if ( ! $was_completed ) {
 				do_action( self::HOOK_ONBOARDING_COMPLETED ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- Growfund's own hook.
+			}
+		}
+
+		/**
+		 * Keep the share buttons WP Crowdfunding showed. Growfund has no Pinterest or
+		 * Reddit button, and a choice already made in Growfund is left alone.
+		 *
+		 * @return void
+		 */
+		private static function carry_share_buttons() {
+			$key      = \Growfund\Constants\AppConfigKeys::CAMPAIGN;
+			$settings = get_option( $key, array() );
+			$settings = is_array( $settings ) ? $settings : array();
+
+			if ( ! empty( $settings['social_shares'] ) || ! filter_var( get_option( 'wpcf_enable_share', false ), FILTER_VALIDATE_BOOLEAN ) ) {
+				return;
+			}
+
+			$networks = str_replace( 'twitter', 'x', (array) get_option( 'wpcf_social_share', array() ) );
+			$networks = array_values( array_intersect( $networks, array( 'facebook', 'x', 'linkedin', 'whatsapp', 'telegram' ) ) );
+
+			if ( $networks ) {
+				$settings['social_shares'] = $networks;
+				\Growfund\Supports\Option::update( $key, $settings );
 			}
 		}
 

@@ -1,6 +1,6 @@
 <?php
 /**
- * Growfund → Housekeeping: bring over anything new, then delete the old data.
+ * WP Crowdfunding → Delete old data: bring over anything new, then delete the originals.
  *
  * The data-role and data-action attributes are read by assets/js/growfund-migration.js.
  */
@@ -31,7 +31,7 @@ $checks = array(
 );
 ?>
 <div class="wrap gfh">
-	<h1 class="gfh__title"><?php esc_html_e( 'Housekeeping', 'wp-crowdfunding' ); ?></h1>
+	<h1 class="gfh__title"><?php esc_html_e( 'Delete old data', 'wp-crowdfunding' ); ?></h1>
 	<p class="gfh__lead"><?php esc_html_e( 'Tidy up after the move to Growfund. Nothing is deleted until you choose to, and there is no hurry.', 'wp-crowdfunding' ); ?></p>
 	<hr class="wp-header-end" />
 
@@ -129,7 +129,7 @@ $checks = array(
 
 		<section class="gfh__card" data-role="removal-done" <?php echo $removed ? '' : 'hidden'; ?>>
 			<h2><?php esc_html_e( 'All tidy', 'wp-crowdfunding' ); ?></h2>
-			<p class="gfh__muted"><?php esc_html_e( 'The old data is gone. You can now switch WP Crowdfunding off.', 'wp-crowdfunding' ); ?></p>
+			<p class="gfh__muted"><?php esc_html_e( 'The old data is gone. You can now switch off and delete WP Crowdfunding.', 'wp-crowdfunding' ); ?></p>
 			<p class="wpcf-gf-actions"><button type="button" class="button button-primary" data-action="deactivate"><?php esc_html_e( 'Deactivate WP Crowdfunding', 'wp-crowdfunding' ); ?></button></p>
 		</section>
 	</div>

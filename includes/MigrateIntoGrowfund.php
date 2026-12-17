@@ -20,7 +20,7 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 		const SNOOZE_META = 'wpcf_growfund_notice_snoozed_until';
 		const SNOOZE_DAYS = 7;
 		const RUNNING     = 'wpcf_gf_migrating';
-		const KEEPING     = 'growfund-housekeeping';
+		const KEEPING     = 'wpcf-old-data';
 		const OLD_DATA    = 'wpcf_gf_has_old_data';
 
 		public function __construct() {
@@ -28,11 +28,12 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 			new GrowfundCleanupGuard();
 			add_filter( 'woocommerce_is_purchasable', array( $this, 'pause_pledging' ), 99, 2 );
 			add_action( 'admin_init', array( $this, 'mark_running' ) );
-			add_action( 'add_option_' . Migration::COMPLETED_OPTION, array( $this, 'reset_urls' ) );
-			add_action( 'update_option_' . Migration::COMPLETED_OPTION, array( $this, 'reset_urls' ) );
+			add_action( 'add_option_' . Migration::COMPLETED_OPTION, array( $this, 'on_completed' ) );
+			add_action( 'update_option_' . Migration::COMPLETED_OPTION, array( $this, 'on_completed' ) );
+			add_filter( 'plugin_action_links_' . WPCF_BASENAME, array( $this, 'action_links' ) );
 			add_action( 'admin_menu', array( $this, 'register_page' ), 99 );
 			add_action( 'admin_menu', array( $this, 'register_housekeeping' ), 100 );
-			// Cleaning up the old data lives in Growfund, so drop the settings tab the migration adds.
+			// The old data has a screen of its own, so drop the settings tab the migration adds.
 			add_filter( 'wpcf_settings_panel_tabs', array( $this, 'remove_settings_tab' ), 99 );
 			add_filter( 'admin_body_class', array( $this, 'body_class' ) );
 			add_action( 'admin_enqueue_scripts', array( $this, 'enqueue' ) );
@@ -56,8 +57,14 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 		 * Growfund builds its URL rules when it is activated, before its campaign type exists. Clear them
 		 * once the migration has finished, so WordPress rebuilds them and campaign pages can be found.
 		 */
-		public function reset_urls() {
+		public function on_completed() {
 			delete_option( 'rewrite_rules' );
+
+			// The add-on calls into this plugin, which stops loading from the next request.
+			$pro = 'wp-crowdfunding-pro/wp-crowdfunding-pro.php';
+			if ( current_user_can( 'activate_plugins' ) && is_plugin_active( $pro ) ) {
+				deactivate_plugins( $pro );
+			}
 		}
 
 		/* ---------- Pledging pause ---------- */
@@ -213,8 +220,9 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 		/* ---------- Menu and assets ---------- */
 
 		public function register_page() {
+			// Once quiet, WP Crowdfunding has no menu of its own; the finished screen stays reachable unlisted.
 			add_submenu_page(
-				'wpcf-crowdfunding',
+				Migration::is_completed() ? 'options.php' : 'wpcf-crowdfunding',
 				__( 'Migrate to Growfund', 'wp-crowdfunding' ),
 				__( 'Migrate to Growfund', 'wp-crowdfunding' ),
 				'manage_options',
@@ -236,50 +244,38 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 			}
 		}
 
-		/* ---------- Growfund → Housekeeping ---------- */
+		/* ---------- Delete old data ---------- */
 
 		/**
 		 * Offered once the migration has finished. Owners check their campaigns in Growfund first,
 		 * then come here to bring over anything added since, and to remove the old data.
 		 */
 		public function register_housekeeping() {
-			if ( ! Migration::is_completed() || ! $this->growfund_menu_exists() || ! GrowfundCleanupGuard::allowed() ) {
+			if ( ! Migration::is_completed() || ! GrowfundCleanupGuard::allowed() || ! class_exists( '\Growfund\QueryBuilder' ) ) {
 				return;
 			}
-			add_submenu_page(
-				'growfund',
-				__( 'Housekeeping', 'wp-crowdfunding' ),
-				__( 'Housekeeping', 'wp-crowdfunding' ),
+			add_menu_page(
+				__( 'Delete old data', 'wp-crowdfunding' ),
+				__( 'WP Crowdfunding', 'wp-crowdfunding' ),
 				'manage_options',
 				self::KEEPING,
-				array( $this, 'render_housekeeping' )
+				array( $this, 'render_housekeeping' ),
+				'dashicons-trash',
+				81
 			);
-			// Listed only while there is something to delete. The page itself stays reachable, so the
-			// last step after deleting (switching WP Crowdfunding off) does not vanish mid-way.
-			if ( ! $this->has_old_data() ) {
-				remove_submenu_page( 'growfund', self::KEEPING );
-			}
 		}
 
-		protected function growfund_menu_exists() {
-			global $submenu;
-			return ! empty( $submenu['growfund'] );
+		public function action_links( $links ) {
+			if ( Migration::is_completed() && GrowfundCleanupGuard::allowed() ) {
+				array_unshift( $links, '<a href="' . esc_url( admin_url( 'admin.php?page=' . self::KEEPING ) ) . '">' . esc_html__( 'Delete old data', 'wp-crowdfunding' ) . '</a>' );
+			}
+			return $links;
 		}
 
 		public function render_housekeeping() {
 			EraseCrowdfundingData::enqueue_assets();
 			wp_enqueue_style( 'wpcf-gf-housekeeping', WPCF_DIR_URL . 'assets/css/dist/growfund-housekeeping.css', array(), wpcf_asset_version( 'assets/css/dist/growfund-housekeeping.css' ) );
 			include WPCF_DIR_PATH . 'includes/views/growfund-housekeeping.php';
-		}
-
-		/** Whether any migrated original is still on the site. Cached, as the menu asks on every admin page. */
-		protected function has_old_data() {
-			$cached = get_transient( self::OLD_DATA );
-			if ( false === $cached ) {
-				$cached = ( new Removal() )->has_data() ? 'yes' : 'no';
-				set_transient( self::OLD_DATA, $cached, 10 * MINUTE_IN_SECONDS );
-			}
-			return 'yes' === $cached;
 		}
 
 		public function remove_settings_tab( $tabs ) {
@@ -468,7 +464,7 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 								<p class="gfw__lead"><?php esc_html_e( 'Your campaigns, rewards and contributions are now in Growfund.', 'wp-crowdfunding' ); ?></p>
 								<ul class="gfw__rows" id="wpcf-gf-result" hidden></ul>
 								<ul class="gfw__facts">
-									<li><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span><div><strong><?php esc_html_e( 'Your originals are still here.', 'wp-crowdfunding' ); ?></strong> <?php esc_html_e( 'Check your campaigns in Growfund. When everything works as you expect, you can clean up the old data from Growfund → Housekeeping.', 'wp-crowdfunding' ); ?></div></li>
+									<li><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span><div><strong><?php esc_html_e( 'Your originals are still here.', 'wp-crowdfunding' ); ?></strong> <?php esc_html_e( 'Check your campaigns in Growfund. When everything works as you expect, delete the old data from WP Crowdfunding → Delete old data.', 'wp-crowdfunding' ); ?></div></li>
 								</ul>
 								<div class="gfw__actions">
 									<a class="wpcf-gf-btn wpcf-gf-btn--primary" href="<?php echo esc_url( admin_url( 'admin.php?page=growfund' ) ); ?>"><?php esc_html_e( 'Open Growfund', 'wp-crowdfunding' ); ?><?php echo $arrow; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></a>

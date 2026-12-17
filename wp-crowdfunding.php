@@ -77,6 +77,13 @@ function wpcf_declare_hpos_compatibility() {
 	}
 }
 
+// Once the site has moved to Growfund, nothing below is loaded. See the class for what remains.
+require_once WPCF_DIR_PATH . 'includes/growfund-migration/Dormant.php';
+if ( \WPCF\Growfund_Migration\Dormant::should_run() ) {
+	\WPCF\Growfund_Migration\Dormant::boot();
+	return;
+}
+
 if ( ! function_exists( 'wpcf_function' ) ) {
 	function wpcf_function() {
 		require_once WPCF_DIR_PATH . 'includes/Functions.php';
