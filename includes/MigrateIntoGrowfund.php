@@ -422,7 +422,11 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 								<ul class="gfw__facts">
 									<li><span class="dashicons dashicons-backup" aria-hidden="true"></span><div><strong><?php esc_html_e( 'Safe to try.', 'wp-crowdfunding' ); ?></strong> <?php esc_html_e( 'Your data is copied, and the originals stay.', 'wp-crowdfunding' ); ?></div></li>
 									<li><span class="dashicons dashicons-randomize" aria-hidden="true"></span><div><strong><?php esc_html_e( 'What moves.', 'wp-crowdfunding' ); ?></strong> <?php esc_html_e( 'Campaigns, rewards, contributions, comments, bookmarks and wallet records.', 'wp-crowdfunding' ); ?></div></li>
-									<li><span class="dashicons dashicons-cart" aria-hidden="true"></span><div><strong><?php esc_html_e( 'Your orders.', 'wp-crowdfunding' ); ?></strong> <?php esc_html_e( 'Each contribution order is copied, so it appears twice in WooCommerce until you clean up the old data.', 'wp-crowdfunding' ); ?></div></li>
+									<li><span class="dashicons dashicons-cart" aria-hidden="true"></span><div><strong><?php esc_html_e( 'Your orders.', 'wp-crowdfunding' ); ?></strong> <?php esc_html_e( 'Each contribution order is copied. WooCommerce lists each one once, and the originals stay out of sight until you delete the old data.', 'wp-crowdfunding' ); ?></div></li>
+									<?php $processing_notice = \WPCF\Growfund_Migration\Environment::processing_notice(); ?>
+									<?php if ( '' !== $processing_notice ) : ?>
+										<li><span class="dashicons dashicons-warning" aria-hidden="true"></span><div><strong><?php esc_html_e( 'Raised amounts.', 'wp-crowdfunding' ); ?></strong> <?php echo esc_html( $processing_notice ); ?></div></li>
+									<?php endif; ?>
 									<li><span class="dashicons dashicons-info-outline" aria-hidden="true"></span><div><strong><?php esc_html_e( 'What changes.', 'wp-crowdfunding' ); ?></strong>
 										<?php echo esc_html( 'donation' === $mode ? __( 'Growfund is set up for donations, to match your campaigns.', 'wp-crowdfunding' ) : __( 'Growfund is set up for reward-based crowdfunding, to match your campaigns.', 'wp-crowdfunding' ) ); ?>
 										<?php esc_html_e( 'WP Crowdfunding gets no new features and leaves WordPress.org.', 'wp-crowdfunding' ); ?></div></li>

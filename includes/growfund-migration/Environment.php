@@ -98,6 +98,13 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Environment' ) ) {
 				}
 			}
 
+			if ( $wc_active ) {
+				$notice = self::processing_notice();
+				if ( '' !== $notice ) {
+					$checks[] = self::check( 'processing_orders', __( 'Processing orders', 'wp-crowdfunding' ), self::WARN, $notice );
+				}
+			}
+
 			if ( $active && Source::has_wallet_data() ) {
 				$wallet_ready = Growfund::wallet_tables_exist();
 				$checks[]     = self::check(
@@ -111,6 +118,47 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Environment' ) ) {
 			}
 
 			return $checks;
+		}
+
+		/**
+		 * Plain-text note about contributions still "Processing", or '' when there are none.
+		 * WP Crowdfunding counted only completed orders as raised; Growfund also counts paid
+		 * orders that are still processing, so raised amounts can be higher after migrating.
+		 *
+		 * @return string
+		 */
+		public static function processing_notice() {
+			$processing = self::processing_orders();
+			if ( $processing['orders'] < 1 ) {
+				return '';
+			}
+			$amount = function_exists( 'wc_price' ) ? html_entity_decode( wp_strip_all_tags( wc_price( $processing['amount'] ) ), ENT_QUOTES, 'UTF-8' ) : number_format_i18n( $processing['amount'], 2 );
+			return sprintf(
+				/* translators: 1: number of orders, 2: amount */
+				_n(
+					'%1$d contribution is still "Processing" (%2$s). WP Crowdfunding counted only completed orders as raised; Growfund also counts paid orders that are still processing, so the raised amounts of your campaigns can be higher after migrating.',
+					'%1$d contributions are still "Processing" (%2$s). WP Crowdfunding counted only completed orders as raised; Growfund also counts paid orders that are still processing, so the raised amounts of your campaigns can be higher after migrating.',
+					$processing['orders'],
+					'wp-crowdfunding'
+				),
+				$processing['orders'],
+				$amount
+			);
+		}
+
+		/**
+		 * @return array{orders: int, amount: float}
+		 */
+		protected static function processing_orders() {
+			try {
+				$hpos = 0 === strpos( ( new \WPCF\Growfund_Migration\Orders\Order_Storage_Strategy_Resolver() )->resolve()->key(), 'hpos' );
+				return Source::processing_orders( $hpos );
+			} catch ( \Throwable $e ) {
+				return array(
+					'orders' => 0,
+					'amount' => 0.0,
+				);
+			}
 		}
 
 		/**

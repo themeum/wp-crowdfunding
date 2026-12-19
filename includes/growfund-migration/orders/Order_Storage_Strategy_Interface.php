@@ -65,6 +65,22 @@ if ( ! interface_exists( '\WPCF\Growfund_Migration\Orders\Order_Storage_Strategy
 		public function refund_ids( array $ids );
 
 		/**
+		 * Refunds whose parent is one of $ids.
+		 *
+		 * @param int[] $ids Order IDs.
+		 * @return array<int, int> Refund ID => parent order ID.
+		 */
+		public function refund_parents( array $ids );
+
+		/**
+		 * Give refunds a new parent order (both copies when sync is on).
+		 *
+		 * @param array<int, int> $parents Refund ID => new parent order ID.
+		 * @return void
+		 */
+		public function set_refund_parents( array $parents );
+
+		/**
 		 * Orders among $ids that have meta $key, with its value.
 		 *
 		 * @param int[]  $ids Order IDs.

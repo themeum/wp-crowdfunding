@@ -32,7 +32,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Loader' ) ) {
 			$dir = __DIR__ . '/';
 
 			// Always: cheap classes the admin notice, settings tab and mode lock use.
-			foreach ( array( 'Growfund.php', 'Mode_Lock.php', 'Migration.php', 'Removal.php', 'Environment.php', 'Source.php', 'Migration_Controller.php', 'EraseCrowdfundingData.php' ) as $file ) {
+			foreach ( array( 'Growfund.php', 'Mode_Lock.php', 'Migration.php', 'Removal.php', 'Environment.php', 'Source.php', 'Hidden_Originals.php', 'Migration_Controller.php', 'EraseCrowdfundingData.php' ) as $file ) {
 				require_once $dir . $file;
 			}
 
@@ -59,6 +59,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Loader' ) ) {
 				'orders/Order_Record.php',
 				'orders/Order_Storage_Strategy_Interface.php',
 				'orders/Order_Items.php',
+				'orders/Order_Carry_Over.php',
 				'orders/Hpos_Order_Storage_Strategy.php',
 				'orders/Legacy_Order_Storage_Strategy.php',
 				'orders/Synchronized_Order_Storage_Strategy.php',
@@ -92,6 +93,9 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Loader' ) ) {
 
 			// Applies everywhere (Growfund saves settings through its REST API too).
 			Mode_Lock::register();
+
+			// A migrated order is listed once: the original stays out of WooCommerce's lists until it is deleted.
+			Hidden_Originals::register();
 
 			if ( is_admin() ) {
 				new Migration_Controller();

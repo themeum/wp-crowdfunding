@@ -219,6 +219,27 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Orders\Legacy_Order_Storage_Strat
 			);
 		}
 
+		public function refund_parents( array $ids ) {
+			$out = array();
+			foreach ( array_chunk( array_values( array_filter( array_map( 'intval', $ids ) ) ), Db::MAX_ROWS ) as $chunk ) {
+				foreach ( Db::select(
+					'SELECT ID, post_parent FROM ' . Db::table( 'posts' ) . ' WHERE post_type = :type AND post_parent IN (' . Db::id_list( $chunk ) . ')',
+					array( 'type' => Order_Record::TYPE_REFUND )
+				) as $row ) {
+					$out[ (int) $row->ID ] = (int) $row->post_parent;
+				}
+			}
+			return $out;
+		}
+
+		public function set_refund_parents( array $parents ) {
+			if ( ! $parents ) {
+				return;
+			}
+			Db::update_by_key( 'posts', 'ID', 'post_parent', $parents );
+			\WPCF\Growfund_Migration\Core\Cache::posts( array_keys( $parents ) );
+		}
+
 		public function meta_values( array $ids, $key ) {
 			$out = array();
 			foreach ( array_chunk( $ids, Db::MAX_ROWS ) as $chunk ) {

@@ -1,7 +1,8 @@
 <?php
 /**
  * Deletes original WP Crowdfunding orders that have a Growfund copy, with
- * their refunds, items, notes and analytics rows.
+ * their items and analytics rows. Their refunds and notes are handed to the
+ * Growfund copy first (see Order_Carry_Over).
  *
  * Walks the Growfund copies (orders carrying _wpcf_source_order_id) in ID
  * order, so it needs no ID map. The copies are never touched. Orders that also
@@ -14,6 +15,7 @@ namespace WPCF\Growfund_Migration\Removal;
 
 use WPCF\Growfund_Migration\Core\Abstract_Step;
 use WPCF\Growfund_Migration\Core\Batch_Result;
+use WPCF\Growfund_Migration\Orders\Order_Carry_Over;
 use WPCF\Growfund_Migration\Orders\Order_Items;
 use WPCF\Growfund_Migration\Source;
 use WPCF\Growfund_Migration\Steps\Contribution_Step;
@@ -107,9 +109,18 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Removal\Remove_Orders_Step' ) ) {
 				// A status changed since the order was migrated (paid, refunded...)
 				// goes to its Growfund copy before the original is gone.
 				Status_Sync::orders( $this->ctx, $delete );
-				$all = array_merge( $delete, $storage->refund_ids( $delete ) );
-				Order_Items::delete_for_orders( $all );
-				$storage->delete( $all );
+				// Refunds and notes belong to the order's history: they move to the
+				// Growfund copy instead of going with the original.
+				$copies = array();
+				foreach ( $ids as $copy_id ) {
+					$source_id = isset( $batch[ $copy_id ] ) ? (int) $batch[ $copy_id ] : 0;
+					if ( in_array( $source_id, $delete, true ) ) {
+						$copies[ $source_id ] = (int) $copy_id;
+					}
+				}
+				Order_Carry_Over::run( $storage, $copies );
+				Order_Items::delete_for_orders( $delete );
+				$storage->delete( $delete );
 				$result->migrated( count( $delete ) );
 			}
 			return $result;

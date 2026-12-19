@@ -83,7 +83,7 @@ $checks = array(
 					<div>
 						<h3><?php esc_html_e( 'Deleted', 'wp-crowdfunding' ); ?></h3>
 						<ul>
-							<li><?php esc_html_e( 'The original contribution orders, with their refunds and notes', 'wp-crowdfunding' ); ?></li>
+							<li><?php esc_html_e( 'The original contribution orders (their refunds and notes move to the Growfund copy)', 'wp-crowdfunding' ); ?></li>
 							<li><?php esc_html_e( 'Crowdfunding products and their reviews', 'wp-crowdfunding' ); ?></li>
 							<li><?php esc_html_e( 'Migrated wallet deposits and withdrawal requests', 'wp-crowdfunding' ); ?></li>
 							<li><?php esc_html_e( 'Loved campaigns, profile phone and photo', 'wp-crowdfunding' ); ?></li>

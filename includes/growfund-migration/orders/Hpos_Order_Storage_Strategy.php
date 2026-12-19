@@ -213,6 +213,29 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Orders\Hpos_Order_Storage_Strateg
 			);
 		}
 
+		public function refund_parents( array $ids ) {
+			$out = array();
+			foreach ( array_chunk( array_values( array_filter( array_map( 'intval', $ids ) ) ), Db::MAX_ROWS ) as $chunk ) {
+				foreach ( Db::select(
+					'SELECT id, parent_order_id FROM ' . Db::table( 'wc_orders' ) . ' WHERE type = :type AND parent_order_id IN (' . Db::id_list( $chunk ) . ')',
+					array( 'type' => Order_Record::TYPE_REFUND )
+				) as $row ) {
+					$out[ (int) $row->id ] = (int) $row->parent_order_id;
+				}
+			}
+			return $out;
+		}
+
+		public function set_refund_parents( array $parents ) {
+			if ( ! $parents ) {
+				return;
+			}
+			Db::update_by_key( 'wc_orders', 'id', 'parent_order_id', $parents );
+			// The placeholder post of a refund carries the parent too.
+			Db::update_by_key( 'posts', 'ID', 'post_parent', $parents );
+			\WPCF\Growfund_Migration\Core\Cache::posts( array_keys( $parents ) );
+		}
+
 		public function meta_values( array $ids, $key ) {
 			$out = array();
 			foreach ( array_chunk( $ids, Db::MAX_ROWS ) as $chunk ) {

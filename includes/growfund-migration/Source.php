@@ -171,6 +171,39 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Source' ) ) {
 			return (int) Db::scalar( 'SELECT COUNT(DISTINCT oi.order_id) FROM ' . self::order_from() . ' AND oi.order_id > :after', array_merge( self::order_bindings(), array( 'after' => (int) $after ) ) );
 		}
 
+		/**
+		 * Orders still in "Processing" (paid, not yet completed) with a crowdfunding
+		 * line item, and what they add up to. WP Crowdfunding counted only completed
+		 * orders as raised; Growfund counts these too.
+		 *
+		 * @param bool $hpos Whether order statuses are in wc_orders (otherwise in posts).
+		 * @return array{orders: int, amount: float}
+		 */
+		public static function processing_orders( $hpos ) {
+			$status = $hpos
+				? Db::table( 'wc_orders' ) . ' o ON o.id = oi.order_id AND o.status = :status'
+				: Db::table( 'posts' ) . ' o ON o.ID = oi.order_id AND o.post_status = :status';
+			$rows   = Db::select(
+				'SELECT COUNT(DISTINCT oi.order_id) AS orders, COALESCE(SUM(CAST(lt.meta_value AS DECIMAL(20,6))), 0) AS amount FROM ' . Db::table( 'woocommerce_order_items' ) . ' oi
+				INNER JOIN ' . Db::table( 'woocommerce_order_itemmeta' ) . ' im ON im.order_item_id = oi.order_item_id AND im.meta_key = :pkey
+				INNER JOIN ' . Db::table( 'term_relationships' ) . ' tr ON tr.object_id = CAST(im.meta_value AS UNSIGNED) AND tr.term_taxonomy_id = :tt
+				INNER JOIN ' . $status . '
+				LEFT JOIN ' . Db::table( 'woocommerce_order_itemmeta' ) . ' lt ON lt.order_item_id = oi.order_item_id AND lt.meta_key = :ltkey
+				WHERE oi.order_item_type = :itype',
+				array_merge(
+					self::order_bindings(),
+					array(
+						'status' => 'wc-processing',
+						'ltkey'  => '_line_total',
+					)
+				)
+			);
+			return array(
+				'orders' => $rows ? (int) $rows[0]->orders : 0,
+				'amount' => $rows ? (float) $rows[0]->amount : 0.0,
+			);
+		}
+
 		/* ---------- Comments ---------- */
 
 		protected static function comment_from() {

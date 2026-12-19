@@ -60,6 +60,15 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Orders\Synchronized_Order_Storage
 			return array_values( array_unique( array_merge( $this->primary->refund_ids( $ids ), $this->secondary->refund_ids( $ids ) ) ) );
 		}
 
+		public function refund_parents( array $ids ) {
+			return $this->primary->refund_parents( $ids ) + $this->secondary->refund_parents( $ids );
+		}
+
+		public function set_refund_parents( array $parents ) {
+			$this->primary->set_refund_parents( $parents );
+			$this->secondary->set_refund_parents( $parents );
+		}
+
 		public function meta_values( array $ids, $key ) {
 			return $this->primary->meta_values( $ids, $key );
 		}
