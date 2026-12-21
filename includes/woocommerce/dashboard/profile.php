@@ -8,8 +8,8 @@ $current_user_id = get_current_user_id();
  */
 $logged_user_info = true;
 if (user_can($current_user_id, 'manage_options')){
-	if (isset($_GET['show_user_id'])){
-		$current_user_id = (int) sanitize_text_field($_GET['show_user_id']);
+	if (isset($_GET['show_user_id'])){ // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display parameter; no state change.
+		$current_user_id = (int) sanitize_text_field( wp_unslash( $_GET['show_user_id'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display parameter; no state change.
 		$logged_user_info = false;
 	}
 }
@@ -51,7 +51,7 @@ $html .= '<div class="wpneo-content">';
 					$html .= '<p>'.__( "Name:" , "wp-crowdfunding" ).'</p>';
 					$html .= '</div>';
 					$html .= '<div class="wpneo-fields float-right">';
-					$html .= "<p>".$user->user_login."</p>";
+					$html .= "<p>".esc_html( $user->user_login )."</p>";
                     $html .= '</div>';
 
 					$html .= '<div class="wpneo-single">';
@@ -59,14 +59,14 @@ $html .= '<div class="wpneo-content">';
                     $html .= '<p>'.__( "First Name:" , "wp-crowdfunding" ).'</p>';
                     $html .= '</div>';
                     $html .= '<div class="wpneo-fields float-right">';
-                    $html .= '<input type="text" name="first_name" value="'.$user->first_name.'" disabled>';
+                    $html .= '<input type="text" name="first_name" value="'.esc_attr( $user->first_name ).'" disabled>';
 					$html .= '</div>';
                     
 					$html .= '<div class="wpneo-name">';
 					$html .= '<p>'.__( "Last Name:" , "wp-crowdfunding" ).'</p>';
 					$html .= '</div>';
 					$html .= '<div class="wpneo-fields float-right">';
-					$html .= '<input type="text" name="last_name" value="'.$user->last_name.'" disabled>';
+					$html .= '<input type="text" name="last_name" value="'.esc_attr( $user->last_name ).'" disabled>';
 					$html .= '</div>';
 				$html .= '</div>';
 
@@ -136,6 +136,13 @@ $html .= '<div class="wpneo-content">';
                             $html .= '<input type="text" name="profile_website" value="'.$value.'" disabled>';
                         $html .= '</div>';
                     $html .= '</div>';
+                    // Public contact visibility (opt-in).
+                    $html .= '<div class="wpneo-single">';
+                        $html .= '<label>';
+                            $html .= '<input type="checkbox" name="profile_show_contact" value="1" ' . checked( get_user_meta( $current_user_id, 'profile_show_contact', true ), '1', false ) . ' disabled> ';
+                            $html .= esc_html__( 'Show my email, phone, fax and website on my public creator profile', 'wp-crowdfunding' );
+                        $html .= '</label>';
+                    $html .= '</div>';
 
                     // Address
                     $html .= '<div class="wpneo-single">';
@@ -143,7 +150,7 @@ $html .= '<div class="wpneo-content">';
                             $html .= '<p>'.__( "Address:" , "wp-crowdfunding" ).'</p>';
                         $html .= '</div>';
                         $html .= '<div class="wpneo-fields float-right">';
-                            $value = ''; if(isset($data['profile_address'][0])){ $value = esc_textarea($data['profile_address'][0]); }
+                            $value = ''; if(isset($data['profile_address'][0])){ $value = esc_attr($data['profile_address'][0]); }
                             $html .= '<input type="text" name="profile_address" value="'.$value.'" disabled>';
                         $html .= '</div>';
                     $html .= '</div>';
@@ -159,7 +166,7 @@ $html .= '<div class="wpneo-content">';
                             $html .= '<p>'.__( "Facebook:" , "wp-crowdfunding" ).'</p>';
                         $html .= '</div>';
                         $html .= '<div class="wpneo-fields">';
-                            $value = ''; if(isset($data['profile_facebook'][0])){ $value = esc_textarea($data['profile_facebook'][0]); }
+                            $value = ''; if(isset($data['profile_facebook'][0])){ $value = esc_attr($data['profile_facebook'][0]); }
                             $html .= '<input type="text" name="profile_facebook" value="'.$value.'" disabled>';
                         $html .= '</div>';
                     $html .= '</div>';
@@ -170,7 +177,7 @@ $html .= '<div class="wpneo-content">';
                             $html .= '<p>'.__( "Twitter:" , "wp-crowdfunding" ).'</p>';
                         $html .= '</div>';
                         $html .= '<div class="wpneo-fields">';
-                            $value = ''; if(isset($data['profile_twitter'][0])){ $value = esc_textarea($data['profile_twitter'][0]); }
+                            $value = ''; if(isset($data['profile_twitter'][0])){ $value = esc_attr($data['profile_twitter'][0]); }
                             $html .= '<input type="text" name="profile_twitter" value="'.$value.'" disabled>';
                         $html .= '</div>';
                     $html .= '</div>';
@@ -181,7 +188,7 @@ $html .= '<div class="wpneo-content">';
                             $html .= '<p>'.__( "VK:" , "wp-crowdfunding" ).'</p>';
                         $html .= '</div>';
                         $html .= '<div class="wpneo-fields float-right">';
-                            $value = ''; if(isset($data['profile_vk'][0])){ $value = esc_textarea($data['profile_vk'][0]); }
+                            $value = ''; if(isset($data['profile_vk'][0])){ $value = esc_attr($data['profile_vk'][0]); }
                             $html .= '<input type="text" name="profile_vk" value="'.$value.'" disabled>';
                         $html .= '</div>';
                     $html .= '</div>';
@@ -192,7 +199,7 @@ $html .= '<div class="wpneo-content">';
                             $html .= '<p>'.__( "Linkedin:" , "wp-crowdfunding" ).'</p>';
                         $html .= '</div>';
                         $html .= '<div class="wpneo-fields float-right">';
-                            $value = ''; if(isset($data['profile_linkedin'][0])){ $value = esc_textarea($data['profile_linkedin'][0]); }
+                            $value = ''; if(isset($data['profile_linkedin'][0])){ $value = esc_attr($data['profile_linkedin'][0]); }
                             $html .= '<input type="text" name="profile_linkedin" value="'.$value.'" disabled>';
                         $html .= '</div>';
                     $html .= '</div>';
@@ -203,7 +210,7 @@ $html .= '<div class="wpneo-content">';
                             $html .= '<p>'.__( "Pinterest:" , "wp-crowdfunding" ).'</p>';
                         $html .= '</div>';
                         $html .= '<div class="wpneo-fields float-right">';
-                            $value = ''; if(isset($data['profile_pinterest'][0])){ $value = esc_textarea($data['profile_pinterest'][0]); }
+                            $value = ''; if(isset($data['profile_pinterest'][0])){ $value = esc_attr($data['profile_pinterest'][0]); }
                             $html .= '<input type="text" name="profile_pinterest" value="'.$value.'" disabled>';
                         $html .= '</div>';
                     $html .= '</div>';

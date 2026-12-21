@@ -6,6 +6,7 @@ defined( 'ABSPATH' ) || exit;
 class Reward {
 
 	public function __construct() {
+		add_action( 'init', array( $this, 'register_reward_meta' ) );
 		add_filter( 'woocommerce_product_data_tabs', array( $this, 'reward_tabs' ) );
 		add_action( 'woocommerce_product_data_panels', array( $this, 'reward_content' ) );
 		add_action( 'woocommerce_process_product_meta', array( $this, 'reward_action' ) );
@@ -14,6 +15,68 @@ class Reward {
 		add_action( 'woocommerce_order_details_after_order_table', array( $this, 'selected_reward_in_order_view' ) );
 		add_action( 'woocommerce_review_order_after_cart_contents', array( $this, 'selected_reward_in_order_review' ) );
 		// add_filter('the_content', array($this, 'show_reward_in_general_tab'));
+	}
+
+	/**
+	 * Register wpneo_reward meta so REST/product updates cannot store non-numeric pledge amounts.
+	 */
+	public function register_reward_meta() {
+		register_post_meta(
+			'product',
+			'wpneo_reward',
+			array(
+				'single'            => true,
+				'type'              => 'string',
+				'sanitize_callback' => array( $this, 'sanitize_reward_meta' ),
+				'auth_callback'     => function () {
+					return current_user_can( 'edit_products' );
+				},
+				'show_in_rest'      => false,
+			)
+		);
+	}
+
+	/**
+	 * Force pledge amounts to integers so historically poisoned or REST-written meta cannot reach SQL.
+	 *
+	 * @param mixed $meta_value Raw meta from forms or the REST API.
+	 * @return mixed
+	 */
+	public function sanitize_reward_meta( $meta_value ) {
+		$rewards = array();
+
+		if ( is_array( $meta_value ) ) {
+			$rewards = $meta_value;
+		} elseif ( is_string( $meta_value ) && '' !== $meta_value ) {
+			$decoded = json_decode( $meta_value, true );
+			if ( ! is_array( $decoded ) ) {
+				$decoded = json_decode( wp_unslash( $meta_value ), true );
+			}
+			if ( ! is_array( $decoded ) ) {
+				$decoded = json_decode( stripslashes( $meta_value ), true );
+			}
+			if ( ! is_array( $decoded ) ) {
+				return $meta_value;
+			}
+			$rewards = $decoded;
+		} else {
+			return $meta_value;
+		}
+
+		foreach ( $rewards as $index => $reward ) {
+			if ( ! is_array( $reward ) ) {
+				unset( $rewards[ $index ] );
+				continue;
+			}
+			if ( isset( $reward['wpneo_rewards_pladge_amount'] ) ) {
+				$rewards[ $index ]['wpneo_rewards_pladge_amount'] = intval( $reward['wpneo_rewards_pladge_amount'] );
+			}
+			if ( isset( $reward['wpneo_rewards_item_limit'] ) && '' !== $reward['wpneo_rewards_item_limit'] ) {
+				$rewards[ $index ]['wpneo_rewards_item_limit'] = intval( $reward['wpneo_rewards_item_limit'] );
+			}
+		}
+
+		return wp_json_encode( array_values( $rewards ), JSON_UNESCAPED_UNICODE );
 	}
 
 	/*
@@ -111,6 +174,11 @@ class Reward {
 					'2023' => __( '2023', 'wp-crowdfunding' ),
 					'2024' => __( '2024', 'wp-crowdfunding' ),
 					'2025' => __( '2025', 'wp-crowdfunding' ),
+					'2026' => __( '2026', 'wp-crowdfunding' ),
+					'2027' => __( '2027', 'wp-crowdfunding' ),
+					'2028' => __( '2028', 'wp-crowdfunding' ),
+					'2029' => __( '2029', 'wp-crowdfunding' ),
+					'2030' => __( '2030', 'wp-crowdfunding' ),
 				),
 				'field_type' => 'selectfield',
 			),
@@ -245,30 +313,32 @@ class Reward {
 	* Update Post Meta for Reward Tab
 	*/
 	function reward_action( $post_id ) {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- WooCommerce verifies the product edit nonce before woocommerce_process_product_meta.
 		if ( ! empty( $_POST['wpneo_rewards_pladge_amount'] ) ) {
 			$data          = array();
-			$pladge_amount = $_POST['wpneo_rewards_pladge_amount'];
-			$image_field   = $_POST['wpneo_rewards_image_field'];
-			$description   = array_map( 'sanitize_text_field', wp_unslash( $_POST['wpneo_rewards_description'] ) );
-			$end_month     = $_POST['wpneo_rewards_endmonth'];
-			$end_year      = $_POST['wpneo_rewards_endyear'];
-			$item_limit    = $_POST['wpneo_rewards_item_limit'];
+			$pladge_amount = array_map( 'sanitize_text_field', wp_unslash( (array) $_POST['wpneo_rewards_pladge_amount'] ) );
+			$image_field   = isset( $_POST['wpneo_rewards_image_field'] ) ? array_map( 'absint', (array) $_POST['wpneo_rewards_image_field'] ) : array();
+			$description   = isset( $_POST['wpneo_rewards_description'] ) ? array_map( 'sanitize_text_field', wp_unslash( (array) $_POST['wpneo_rewards_description'] ) ) : array();
+			$end_month     = isset( $_POST['wpneo_rewards_endmonth'] ) ? array_map( 'sanitize_text_field', wp_unslash( (array) $_POST['wpneo_rewards_endmonth'] ) ) : array();
+			$end_year      = isset( $_POST['wpneo_rewards_endyear'] ) ? array_map( 'sanitize_text_field', wp_unslash( (array) $_POST['wpneo_rewards_endyear'] ) ) : array();
+			$item_limit    = isset( $_POST['wpneo_rewards_item_limit'] ) ? array_map( 'sanitize_text_field', wp_unslash( (array) $_POST['wpneo_rewards_item_limit'] ) ) : array();
 			$field_count   = count( $pladge_amount );
 			for ( $i = 0; $i < $field_count; $i++ ) {
 				if ( ! empty( $pladge_amount[ $i ] ) ) {
 					$data[] = array(
 						'wpneo_rewards_pladge_amount' => intval( $pladge_amount[ $i ] ),
-						'wpneo_rewards_image_field'   => intval( $image_field[ $i ] ),
-						'wpneo_rewards_description'   => $description[ $i ],
-						'wpneo_rewards_endmonth'      => esc_html( $end_month[ $i ] ),
-						'wpneo_rewards_endyear'       => esc_html( $end_year[ $i ] ),
-						'wpneo_rewards_item_limit'    => esc_html( $item_limit[ $i ] ),
+						'wpneo_rewards_image_field'   => isset( $image_field[ $i ] ) ? $image_field[ $i ] : 0,
+						'wpneo_rewards_description'   => isset( $description[ $i ] ) ? $description[ $i ] : '',
+						'wpneo_rewards_endmonth'      => isset( $end_month[ $i ] ) ? $end_month[ $i ] : '',
+						'wpneo_rewards_endyear'       => isset( $end_year[ $i ] ) ? $end_year[ $i ] : '',
+						'wpneo_rewards_item_limit'    => isset( $item_limit[ $i ] ) ? $item_limit[ $i ] : '',
 					);
 				}
 			}
 			$data_json = json_encode( $data, JSON_UNESCAPED_UNICODE );
 			wpcf_function()->update_meta( $post_id, 'wpneo_reward', wp_slash( $data_json ) );
 		}
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
 	}
 
 	/**
@@ -277,11 +347,10 @@ class Reward {
 	 * Show selected reward
 	 */
 	public function selected_reward_in_order_view( $order ) {
-		$order_id = $order->get_id();
-		$html     = '';
+		$html = '';
 
-		$r = get_post_meta( $order_id, 'wpneo_selected_reward', true );
-		if ( ! empty( $r ) && is_array( $r ) ) {
+		$r = wpcf_function()->get_order_reward( $order );
+		if ( ! empty( $r ) ) {
 			$html .= '<h2>' . __( 'Selected Reward', 'wp-crowdfunding' ) . '</h2>';
 			if ( ! empty( $r['wpneo_rewards_description'] ) ) {
 				// $html .= "<div>{$r['wpneo_rewards_description']}</div>";
@@ -291,7 +360,7 @@ class Reward {
 				$html .= '<div><abbr>' . __( 'Amount', 'wp-crowdfunding' ) . ' : ' . wc_price( $r['wpneo_rewards_pladge_amount'] ) . ', ' . __( ', Delivery', 'wp-crowdfunding' ) . ' : ' . $r['wpneo_rewards_endmonth'] . ', ' . $r['wpneo_rewards_endyear'];
 			}
 		}
-		echo $html;
+		echo wp_kses( $html, wpcf_function()->allowed_html() );
 	}
 
 	public function selected_reward_in_order_review() {
