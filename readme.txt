@@ -4,7 +4,7 @@ Tags: crowdfunding, kickstarter, backer, donation, fund rising, funding, online 
 Donate Link: https://www.themeum.com/
 Requires at least: 5.9
 Tested up to: 7.2
-Stable tag: 2.2.3
+Stable tag: 2.3.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -128,6 +128,15 @@ A. There are two versions of WP CrowdFunding. One is free and another is paid. T
 6. Crowdfunding Frontend Dashboard
 
 == Changelog ==
+
+= 2.3.0 =
+Security : Search terms and campaign details printed by the plugin's blocks can no longer run shortcodes. Please update.
+New      : WP Crowdfunding is now Growfund. Migrate your campaigns, rewards, pledges, donations, comments, bookmarks and wallet records to Growfund. Nothing is migrated until you start it, and your original data is kept.
+New      : Roll back a migration, including one that stopped part way, to return to WP Crowdfunding.
+New      : After checking your data in Growfund, delete the old data when you choose to.
+New      : WP Crowdfunding has a Home screen with links to Add-ons, Settings and the other pages of its menu.
+Update   : Once your site is on Growfund, WP Crowdfunding stays out of the way and WP Crowdfunding Pro is switched off. Growfund Pro is a separate plugin.
+Update   : New menu name and icon.
 
 = 2.2.3 =
 Security : Pledge amounts are now validated on the server against the campaign minimum, maximum and selected reward.
