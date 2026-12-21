@@ -38,16 +38,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y subversion
 
-      - name: WordPress Plugin Deploy
-        id: deploy
-        uses: 10up/action-wordpress-plugin-deploy@stable
-        with:
-          dry-run: false
-          generate-zip: true
-        env:
-          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
-          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
-          BUILD_DIR: build/wp-crowdfunding
+      # - name: WordPress Plugin Deploy
+      #   id: deploy
+      #   uses: 10up/action-wordpress-plugin-deploy@stable
+      #   with:
+      #     dry-run: false
+      #     generate-zip: true
+      #   env:
+      #     SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+      #     SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+      #     BUILD_DIR: build/wp-crowdfunding
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3
