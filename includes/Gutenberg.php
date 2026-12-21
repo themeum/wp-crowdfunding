@@ -9,8 +9,31 @@ class Gutenberg{
         add_action( 'init', array( $this, 'blocks_init' ));
         add_action( 'enqueue_block_editor_assets', array( $this, 'post_editor_assets' ) );
         add_filter( 'block_categories', array( $this, 'block_categorie_callback'), 1 , 2 );
+        add_filter( 'render_block', array( $this, 'keep_shortcodes_as_text' ), 10, 2 );
     }
     
+    /**
+     * WordPress scans block output for shortcodes. Our blocks print what visitors and campaign
+     * owners typed (search terms, titles, names), so a registered shortcode found there is
+     * encoded: it reads the same on the page and never runs.
+     *
+     * @param string $html  Rendered block.
+     * @param array  $block Parsed block.
+     * @return string
+     */
+    public function keep_shortcodes_as_text( $html, $block ) {
+        global $shortcode_tags;
+
+        if ( empty( $shortcode_tags ) || 0 !== strpos( (string) $block['blockName'], 'wp-crowdfunding/' ) || false === strpos( $html, '[' ) ) {
+            return $html;
+        }
+
+        $tags = implode( '|', array_map( 'preg_quote', array_keys( $shortcode_tags ) ) );
+        $safe = preg_replace( '/\[(?=\/?(?:' . $tags . ')(?![\w-]))/', '&#91;', $html );
+
+        return null === $safe ? '' : $safe;
+    }
+
     /** 
      * Blocks Init
      */
