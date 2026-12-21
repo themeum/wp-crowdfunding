@@ -18,7 +18,7 @@ class Dashboard {
 		add_filter( 'manage_edit-product_columns', array( $this, 'order_custom_column' ) );
 		add_action( 'manage_product_posts_custom_column', array( $this, 'show_campaign_data_in_product_column' ), 10, 2 );
 		add_action( 'add_meta_boxes', array( $this, 'register_meta_boxes' ) );
-		add_action( 'add_meta_boxes', array( $this, 'selected_reward_meta_box' ) );
+		add_action( 'add_meta_boxes', array( $this, 'selected_reward_meta_box' ), 10, 2 );
 		add_action( 'wp_ajax_wpcf_order_action', array( $this, 'order_campaign_action' ) );
 	}
 
@@ -71,7 +71,7 @@ class Dashboard {
 			$html .= '<li><span><strong>' . $on_hole_total_orders . ' </strong> ' . __( 'On-Hold Orders', 'wp-crowdfunding' ) . '</span></li>';
 			$html .= '<li><span><strong>' . get_woocommerce_currency_symbol() . $total_campaign_orders . ' </strong> ' . __( 'Total Donation Raised', 'wp-crowdfunding' ) . '</span></li>';
 		$html     .= '</ul>';
-		echo $html;
+		echo wp_kses( $html, wpcf_function()->allowed_html() );
 	}
 
 	/**
@@ -84,20 +84,23 @@ class Dashboard {
 	public function totalOrdersSalesAmount( $in_campaign_ids_string, $order_status = 'wc-completed' ) {
 
 		global $wpdb;
-		$query = "SELECT 
-                    SUM(ltoim.meta_value) as total_sales_amount, COUNT(ltoim.meta_value) as total_orders 
-                FROM 
-                    {$wpdb->prefix}woocommerce_order_itemmeta woim 
-                LEFT JOIN 
-                    {$wpdb->prefix}woocommerce_order_items oi ON woim.order_item_id = oi.order_item_id
-                LEFT JOIN 
-                    {$wpdb->prefix}posts wpposts ON order_id = wpposts.ID
-                LEFT JOIN 
-                    {$wpdb->prefix}woocommerce_order_itemmeta ltoim ON ltoim.order_item_id = oi.order_item_id AND ltoim.meta_key = '_line_total'
-                WHERE 
-                    woim.meta_key = '_product_id' AND woim.meta_value IN ({$in_campaign_ids_string}) AND wpposts.post_status = '{$order_status}';";
-
-		$wp_sql = $wpdb->get_row( $query );
+		$campaign_ids = array_filter( array_map( 'absint', explode( ',', (string) $in_campaign_ids_string ) ) );
+		if ( empty( $campaign_ids ) ) {
+			return null;
+		}
+		$wp_sql = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT SUM(ltoim.meta_value) as total_sales_amount, COUNT(ltoim.meta_value) as total_orders
+				FROM {$wpdb->prefix}woocommerce_order_itemmeta woim
+				LEFT JOIN {$wpdb->prefix}woocommerce_order_items oi ON woim.order_item_id = oi.order_item_id
+				LEFT JOIN {$wpdb->prefix}posts wpposts ON order_id = wpposts.ID
+				LEFT JOIN {$wpdb->prefix}woocommerce_order_itemmeta ltoim ON ltoim.order_item_id = oi.order_item_id AND ltoim.meta_key = '_line_total'
+				WHERE woim.meta_key = '_product_id'
+				AND woim.meta_value IN ( " . implode( ',', array_fill( 0, count( $campaign_ids ), '%d' ) ) . ' )
+				AND wpposts.post_status = %s',
+				array_merge( array_values( $campaign_ids ), array( sanitize_key( $order_status ) ) )
+			)
+		);
 		return $wp_sql;
 	}
 
@@ -207,24 +210,52 @@ class Dashboard {
 			$html .= '</tr>';
 
 		$html .= '</table>';
-		echo $html;
+		echo wp_kses( $html, wpcf_function()->allowed_html() );
 	}
 
 	/**
 	 * Reward meta box in shop order page right side
 	 */
 
-	function selected_reward_meta_box() {
-		global $post;
+	/**
+	 * @param string                  $screen_id     Current screen ID.
+	 * @param \WP_Post|\WC_Order|null $post_or_order Post on the legacy order screen, order on the HPOS one.
+	 */
+	function selected_reward_meta_box( $screen_id = '', $post_or_order = null ) {
+		$order = $this->get_meta_box_order( $post_or_order );
+		if ( ! $order ) {
+			return;
+		}
 		// Check is reward selected
-		$r = get_post_meta( $post->ID, 'wpneo_selected_reward', true );
-		if ( ! empty( $r ) && is_array( $r ) ) {
-			add_meta_box( 'meta-box-selected-reward', __( 'Selected Reward', 'wp-crowdfunding' ), array( $this, 'selected_reward_meta_box_display_callback' ), 'shop_order', 'side', 'high' );
+		if ( ! empty( wpcf_function()->get_order_reward( $order ) ) ) {
+			// Some WooCommerce 6.x/7.x releases return the HPOS screen ID here even when orders are stored as posts.
+			$screen = wpcf_function()->is_hpos_enabled() && function_exists( 'wc_get_page_screen_id' ) ? wc_get_page_screen_id( 'shop-order' ) : 'shop_order';
+			add_meta_box( 'meta-box-selected-reward', __( 'Selected Reward', 'wp-crowdfunding' ), array( $this, 'selected_reward_meta_box_display_callback' ), $screen, 'side', 'high' );
 		}
 	}
 
-	function selected_reward_meta_box_display_callback() {
+	/**
+	 * @param \WP_Post|\WC_Order $post_or_order Post on the legacy order screen, order on the HPOS one.
+	 */
+	function selected_reward_meta_box_display_callback( $post_or_order = null ) {
+		$reward = wpcf_function()->get_order_reward( $this->get_meta_box_order( $post_or_order ) );
 		include WPCF_DIR_PATH . 'settings/view/Reward_Meta.php';
+	}
+
+	/**
+	 * The order being edited, from either order screen.
+	 *
+	 * @param mixed $post_or_order WP_Post (legacy) or WC_Order (HPOS).
+	 * @return \WC_Order|false
+	 */
+	private function get_meta_box_order( $post_or_order ) {
+		if ( $post_or_order instanceof \WC_Order ) {
+			return $post_or_order;
+		}
+		if ( $post_or_order instanceof \WP_Post && 'shop_order' === $post_or_order->post_type ) {
+			return wc_get_order( $post_or_order->ID );
+		}
+		return false;
 	}
 
 	/**
@@ -259,7 +290,7 @@ class Dashboard {
 
 	// Odrer Data View
 	public function order_campaign_action() {
-        if ( ! isset( $_POST['nonce'] ) || ! wp_verify_nonce( $_POST['nonce'], 'cf_ajax_nonce' ) ) {
+        if ( ! isset( $_POST['nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['nonce'] ) ), 'cf_ajax_nonce' ) ) {
 			die(
 				json_encode(
 					array(
@@ -314,8 +345,8 @@ class Dashboard {
 
 			$html .= '<table>';
 			$html .= '<tr>';
-			$html .= '<th>' . __( 'Product', 'woocommerce' ) . '</th>';
-			$html .= '<th>' . __( 'Total', 'woocommerce' ) . '</th>';
+			$html .= '<th>' . __( 'Product', 'wp-crowdfunding' ) . '</th>';
+			$html .= '<th>' . __( 'Total', 'wp-crowdfunding' ) . '</th>';
 			$html .= '</tr>';
 			$html .= '<tbody>';
 
@@ -339,9 +370,8 @@ class Dashboard {
 			}
 
 			ob_start();
-			$r = get_post_meta( $order_id, 'wpneo_selected_reward', true );
-			$r = json_decode( $r, true );
-			if ( ! empty( $r ) && is_array( $r ) ) {
+			$r = wpcf_function()->get_order_reward( $order );
+			if ( ! empty( $r ) ) {
 				?>
 				<tr>
 					<td>

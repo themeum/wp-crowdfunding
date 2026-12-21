@@ -15,10 +15,12 @@ class Functions {
 	}
 
 	public function post( $post_item ) {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Raw shared reader: nonce verification and sanitizing are the caller's responsibility.
 		if ( ! empty( $_POST[ $post_item ] ) ) {
-			return $_POST[ $post_item ];
+			return wp_unslash( $_POST[ $post_item ] );
 		}
 		return null;
+		// phpcs:enable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 	}
 
 	public function is_published( $post_id = 0 ) {
@@ -145,17 +147,17 @@ class Functions {
 			$user_id = get_current_user_id();
 		}
 		global $wpdb;
-		$results = $wpdb->get_col( "SELECT ID from {$wpdb->posts} WHERE post_author = {$user_id} AND post_type = 'product' " );
+		$results = $wpdb->get_col( $wpdb->prepare( "SELECT ID from {$wpdb->posts} WHERE post_author = %d AND post_type = 'product'", absint( $user_id ) ) );
 
 		return $results;
 	}
 
 	public function get_pladge_received( $from_date = null, $to_date = null ) {
 		if ( ! $from_date ) {
-			$from_date = date( 'Y-m-d 00:00:00', strtotime( '-6 days' ) );
+			$from_date = gmdate( 'Y-m-d 00:00:00', strtotime( '-6 days' ) );
 		}
 		if ( ! $to_date ) {
-			$to_date = date( 'Y-m-d 23:59:59' );
+			$to_date = gmdate( 'Y-m-d 23:59:59' );
 		}
 		$args     = array(
 			'post_type'      => 'product',
@@ -175,72 +177,183 @@ class Functions {
 			$id_array[] = $value->ID;
 		}
 
-		$order_ids = array();
-		if ( is_array( $id_array ) ) {
-			if ( ! empty( $id_array ) ) {
-				$id_array = implode( ', ', $id_array );
-				global $wpdb;
-				$prefix = $wpdb->prefix;
-
-				$query     = "SELECT order_id 
-						FROM {$wpdb->prefix}woocommerce_order_items oi 
-						LEFT JOIN {$wpdb->prefix}woocommerce_order_itemmeta woim 
-						ON woim.order_item_id = oi.order_item_id 
-						WHERE woim.meta_key='_product_id' AND woim.meta_value IN ( {$id_array} )";
-				$order_ids = $wpdb->get_col( $query );
-				if ( is_array( $order_ids ) ) {
-					if ( empty( $order_ids ) ) {
-						$order_ids = array( '9999999' );
-					}
-				}
-			} else {
-				$order_ids = array( '9999999' );
-			}
-		}
-
-		$customer_orders = get_posts(
-			apply_filters(
-				'woocommerce_my_account_my_orders_query',
-				array(
-					'numberposts' => -1, // Chnage Number
-					'post__in'    => $order_ids,
-					'meta_key'    => '_customer_user',
-					'post_type'   => \wc_get_order_types( 'view-orders' ),
-					'post_status' => array_keys( wc_get_order_statuses() ),
-
-					'date_query'  => array(
-						array(
-							'after'     => date( 'F jS, Y', strtotime( $from_date ) ),
-							'before'    => array(
-								'year'  => date( 'Y', strtotime( $to_date ) ),
-								'month' => date( 'm', strtotime( $to_date ) ),
-								'day'   => date( 'd', strtotime( $to_date ) ),
-							),
-							'inclusive' => true,
-						),
-					),
-				)
+		$orders = $this->get_orders_by_ids(
+			$this->get_order_ids_for_products( $id_array ),
+			array(
+				'type'   => wc_get_order_types( 'view-orders' ),
+				'status' => array_keys( wc_get_order_statuses() ),
 			)
 		);
 
-		return $customer_orders;
+		// Orders created between the two dates (inclusive, by day).
+		$from_day = gmdate( 'Y-m-d', strtotime( $from_date ) );
+		$to_day   = gmdate( 'Y-m-d', strtotime( $to_date ) );
+
+		return array_values(
+			array_filter(
+				$orders,
+				function ( $order ) use ( $from_day, $to_day ) {
+					$created = $order->get_date_created();
+					if ( ! $created ) {
+						return false;
+					}
+					$day = $created->date( 'Y-m-d' );
+					return $day >= $from_day && $day <= $to_day;
+				}
+			)
+		);
+	}
+
+	/**
+	 * Whether WooCommerce stores orders in its own tables (HPOS).
+	 *
+	 * @since 2.2.3
+	 *
+	 * @return bool
+	 */
+	public function is_hpos_enabled() {
+		return self::hpos_enabled();
+	}
+
+	/**
+	 * Orders table and column names for the active order storage.
+	 *
+	 * The values are fixed strings, safe to interpolate into SQL.
+	 *
+	 * @since 2.2.3
+	 *
+	 * @return array{table: string, id: string, type: string, status: string}
+	 */
+	public function get_orders_table_info() {
+		global $wpdb;
+		if ( $this->is_hpos_enabled() ) {
+			return array(
+				'table'  => $wpdb->prefix . 'wc_orders',
+				'id'     => 'id',
+				'type'   => 'type',
+				'status' => 'status',
+			);
+		}
+		return array(
+			'table'  => $wpdb->posts,
+			'id'     => 'ID',
+			'type'   => 'post_type',
+			'status' => 'post_status',
+		);
+	}
+
+	/**
+	 * IDs of orders (any status) that contain any of the given products.
+	 *
+	 * Order items live in the same tables with and without HPOS.
+	 *
+	 * @since 2.2.3
+	 *
+	 * @param int[] $product_ids Product IDs.
+	 * @return int[]
+	 */
+	public function get_order_ids_for_products( $product_ids ) {
+		global $wpdb;
+		$product_ids = array_values( array_filter( array_map( 'absint', (array) $product_ids ) ) );
+		if ( empty( $product_ids ) ) {
+			return array();
+		}
+		$order_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT DISTINCT oi.order_id FROM {$wpdb->prefix}woocommerce_order_items oi
+				LEFT JOIN {$wpdb->prefix}woocommerce_order_itemmeta woim ON woim.order_item_id = oi.order_item_id
+				WHERE woim.meta_key = '_product_id' AND woim.meta_value IN ( " . implode( ',', array_fill( 0, count( $product_ids ), '%d' ) ) . ' )',
+				$product_ids
+			)
+		);
+		return array_map( 'absint', (array) $order_ids );
+	}
+
+	/**
+	 * Load orders by ID from the active order storage (HPOS or posts).
+	 *
+	 * An empty ID list returns no orders (never "all orders").
+	 *
+	 * @since 2.2.3
+	 *
+	 * @param int[] $order_ids Order IDs.
+	 * @param array $args      Extra wc_get_orders() arguments, e.g. status, type, customer_id, limit, page, paginate.
+	 * @return \WC_Order[]|object Orders, or wc_get_orders()'s paginated result when 'paginate' is set.
+	 */
+	public function get_orders_by_ids( $order_ids, $args = array() ) {
+		$order_ids = array_values( array_unique( array_filter( array_map( 'absint', (array) $order_ids ) ) ) );
+		if ( empty( $order_ids ) ) {
+			return empty( $args['paginate'] ) ? array() : (object) array(
+				'orders'        => array(),
+				'total'         => 0,
+				'max_num_pages' => 0,
+			);
+		}
+
+		$query = array_merge(
+			array(
+				'limit'   => -1,
+				'orderby' => 'date',
+				'order'   => 'DESC',
+			),
+			(array) $args
+		);
+		// HPOS maps post__in to order IDs; legacy storage passes it to WP_Query.
+		$query['post__in'] = $order_ids;
+
+		return wc_get_orders( $query );
+	}
+
+	/**
+	 * The reward a backer selected, as saved on the order.
+	 *
+	 * Saved as JSON by the plugin; very old orders may hold an array.
+	 *
+	 * @since 2.2.3
+	 *
+	 * @param \WC_Abstract_Order|int $order Order or order ID.
+	 * @return array Reward data, or an empty array.
+	 */
+	public function get_order_reward( $order ) {
+		$order = $order instanceof \WC_Abstract_Order ? $order : wc_get_order( $order );
+		if ( ! $order ) {
+			return array();
+		}
+		$reward = $order->get_meta( 'wpneo_selected_reward', true );
+		if ( is_string( $reward ) && '' !== $reward ) {
+			$decoded = json_decode( $reward, true );
+			if ( ! is_array( $decoded ) ) {
+				$decoded = json_decode( wp_unslash( $reward ), true );
+			}
+			$reward = $decoded;
+		}
+		return is_array( $reward ) ? $reward : array();
 	}
 
 	public function get_order_ids_by_product_ids( $product_ids, $order_status = array( 'wc-completed' ) ) {
 		global $wpdb;
+		$product_ids  = array_filter( array_map( 'absint', (array) $product_ids ) );
+		$order_status = array_filter( array_map( 'sanitize_key', (array) $order_status ) );
+		if ( empty( $product_ids ) || empty( $order_status ) ) {
+			return array();
+		}
+		$orders = $this->get_orders_table_info();
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Only fixed table/column names from get_orders_table_info() are interpolated.
 		$results = $wpdb->get_col(
-			"
-            SELECT order_items.order_id
-            FROM {$wpdb->prefix}woocommerce_order_items as order_items
-            LEFT JOIN {$wpdb->prefix}woocommerce_order_itemmeta as order_item_meta ON order_items.order_item_id = order_item_meta.order_item_id
-            LEFT JOIN {$wpdb->posts} AS posts ON order_items.order_id = posts.ID
-            WHERE posts.post_type = 'shop_order'
-            AND posts.post_status IN ( '" . implode( "','", $order_status ) . "' )
-            AND order_items.order_item_type = 'line_item'
-            AND order_item_meta.meta_key = '_product_id'
-            AND order_item_meta.meta_value IN ( '" . implode( "','", $product_ids ) . "' )
-        "
+			$wpdb->prepare(
+				"SELECT order_items.order_id
+				FROM {$wpdb->prefix}woocommerce_order_items as order_items
+				LEFT JOIN {$wpdb->prefix}woocommerce_order_itemmeta as order_item_meta ON order_items.order_item_id = order_item_meta.order_item_id
+				LEFT JOIN {$orders['table']} AS posts ON order_items.order_id = posts.{$orders['id']}
+				WHERE posts.{$orders['type']} = 'shop_order'
+				AND posts.{$orders['status']} IN ( " . implode( ',', array_fill( 0, count( $order_status ), '%s' ) ) . " )
+				AND order_items.order_item_type = 'line_item'
+				AND order_item_meta.meta_key = '_product_id'
+				AND order_item_meta.meta_value IN ( " . implode( ',', array_fill( 0, count( $product_ids ), '%d' ) ) . ' )',
+				array_merge( array_values( $order_status ), array_values( $product_ids ) )
+			)
 		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		return $results;
 	}
 
@@ -273,10 +386,16 @@ class Functions {
 		return $author_name;
 	}
 
-	public function campaign_location() {
-		global $post;
-		$country      = get_post_meta( $post->ID, 'wpneo_country', true );
-		$location     = get_post_meta( $post->ID, '_nf_location', true );
+	public function campaign_location( $campaign_id = 0 ) {
+		if ( ! $campaign_id ) {
+			global $post;
+			$campaign_id = isset( $post->ID ) ? $post->ID : 0;
+		}
+		if ( ! $campaign_id ) {
+			return '';
+		}
+		$country      = get_post_meta( $campaign_id, 'wpneo_country', true );
+		$location     = get_post_meta( $campaign_id, '_nf_location', true );
 		$country_name = '';
 		if ( class_exists( 'WC_Countries' ) ) {
 			$countries_obj = new \WC_Countries();
@@ -299,14 +418,17 @@ class Functions {
 		}
 	}
 
+	/**
+	 * Whether WooCommerce reads orders from its own tables (HPOS).
+	 *
+	 * Asks WooCommerce itself, so it is right on every version: HPOS can be
+	 * switched on from WC 7.1, and before that OrderUtil does not exist.
+	 *
+	 * @return bool
+	 */
 	public static function hpos_enabled() {
-		$hpos = false;
-
-		if ( version_compare( WC()->version, '8.2.0', '>=' ) ) {
-			$hpos = 'yes' === get_option( 'woocommerce_custom_orders_table_enabled' );
-		}
-
-		return $hpos;
+		return class_exists( '\Automattic\WooCommerce\Utilities\OrderUtil' )
+			&& \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled();
 	}
 
 	public function fund_raised( $campaign_id = 0 ) {
@@ -350,6 +472,7 @@ class Functions {
                     AND wco.status = 'wc-completed';
                 ";
 		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $query is built above from $wpdb table names and a %d placeholder list only.
 		$wp_sql = $wpdb->get_row( $wpdb->prepare( $query, $campaign_ids ) );
 
 		return $wp_sql->total_sales_amount;
@@ -373,16 +496,16 @@ class Functions {
 
 			// If found previous liked
 			if ( in_array( $campaign_id, $loved_campaign_ids ) ) {
-				$html .= '<a href="javascript:;" id="remove_from_love_campaign" data-campaign-id="' . $campaign_id . '"><i class="wpneo-icon wpneo-icon-love-full"></i></a>';
+				$html .= '<a href="#" id="remove_from_love_campaign" data-campaign-id="' . esc_attr( $campaign_id ) . '"><i class="wpneo-icon wpneo-icon-love-full"></i></a>';
 			} else {
-				$html .= '<a href="javascript:;" id="love_this_campaign" data-campaign-id="' . $campaign_id . '"><i class="wpneo-icon wpneo-icon-love-empty"></i></a>';
+				$html .= '<a href="#" id="love_this_campaign" data-campaign-id="' . esc_attr( $campaign_id ) . '"><i class="wpneo-icon wpneo-icon-love-empty"></i></a>';
 			}
 		} else {
-			$html .= '<a href="javascript:;" id="love_this_campaign" data-campaign-id="' . $campaign_id . '"><i class="wpneo-icon wpneo-icon-love-empty"></i></a>';
+			$html .= '<a href="#" id="love_this_campaign" data-campaign-id="' . esc_attr( $campaign_id ) . '"><i class="wpneo-icon wpneo-icon-love-empty"></i></a>';
 		}
 
 		if ( $echo ) {
-			echo $html;
+			echo wp_kses_post( $html );
 		} else {
 			return $html;
 		}
@@ -391,7 +514,7 @@ class Functions {
 	public function login_form() {
 		$html  = '';
 		$error = false;
-		$login = ( isset( $_GET['login'] ) ) ? $_GET['login'] : '';
+		$login = ( isset( $_GET['login'] ) ) ? sanitize_key( wp_unslash( $_GET['login'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display parameter; no state change.
 		if ( strpos( $login, 'failed' ) !== false ) {
 			$error = true;
 			$html .= '<p class="error"><strong>ERROR:</strong> Invalid username and/or password.</p><br><br>';
@@ -426,8 +549,6 @@ class Functions {
 	}
 
 	public function loved_count( $user_id = 0 ) {
-		global $post;
-		$campaign_id = $post->ID;
 		if ( $user_id == 0 ) {
 			if ( is_user_logged_in() ) {
 				$user_id            = get_current_user_id();
@@ -536,10 +657,6 @@ class Functions {
 		return $this->get_prop( 'total', $context );
 	}
 
-	public function user_meta( $url ) {
-		$shipping_first_name = ( $_POST['shipping_first_name'] ) ? sanitize_text_field( $_POST['shipping_first_name'] ) : '';
-		update_user_meta( $user_id, 'shipping_first_name', $shipping_first_name );
-	}
 
 	public function get_date_remaining( $post_id = 0 ) {
 		global $post;
@@ -588,39 +705,33 @@ class Functions {
 			case 'target_goal':
 				if ( $this->is_reach_target_goal( $campaign_id, $donate_total ) ) {
 					return false;
-				} else {
-					return true;
 				}
-				break;
 
+				return true;
 			case 'target_date':
 				if ( $this->is_reach_target_goal( $campaign_id, $donate_total ) ) {
 					return false;
-				} elseif ( ! $this->is_reach_target_goal( $campaign_id, $donate_total ) && $this->get_date_remaining( $campaign_id ) ) {
-					return true;
-				} elseif ( $this->get_date_remaining( $campaign_id ) ) {
-					return true;
-				} else {
-					return false;
 				}
-				break;
+				
+				if ( ! $this->is_reach_target_goal( $campaign_id, $donate_total ) && $this->get_date_remaining( $campaign_id ) ) {
+					return true;
+				}
+				
+				if ( $this->get_date_remaining( $campaign_id ) ) {
+					return true;
+				}
 
+				return false;
 			case 'target_goal_and_date':
+				// Ends at whichever comes first: the goal is reached or the end date passes.
 				if ( $this->is_reach_target_goal( $campaign_id, $donate_total ) ) {
 					return false;
-				} elseif ( $this->get_date_remaining( $campaign_id ) ) {
-					return true;
-				} elseif ( ! $this->is_reach_target_goal( $campaign_id, $donate_total ) ) {
-					return true;
-				} else {
-					return false;
 				}
-				break;
+				
+				return (bool) $this->get_date_remaining( $campaign_id );
 
 			case 'never_end':
 				return true;
-				break;
-
 			default:
 				return false;
 		}
@@ -637,7 +748,6 @@ class Functions {
 		if ( $campaign_id == 0 ) {
 			$campaign_id = $post->ID;
 		}
-		$od = get_option( 'woocommerce_custom_orders_table_enabled' );
 		// WPML compatibility.
 		if ( apply_filters( 'wpml_setting', false, 'setup_complete' ) ) {
 			$type         = apply_filters( 'wpml_element_type', get_post_type( $campaign_id ) );
@@ -679,6 +789,7 @@ class Functions {
                 AND wco.status = 'wc-completed';
             ";
 		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $query is built above from $wpdb table names and a %d placeholder list only.
 		$wp_sql = $wpdb->get_row( $wpdb->prepare( $query, $campaign_ids ) );
 
 		return $wp_sql->total_sales_amount;
@@ -724,17 +835,16 @@ class Functions {
 		$prefix  = $wpdb->prefix;
 		$post_id = ( $post_id ) ? $post_id : $post->ID;
 
-		$query     = "SELECT 
-                    order_id 
-                FROM 
-                    {$wpdb->prefix}woocommerce_order_itemmeta woim 
-                LEFT JOIN 
-                    {$wpdb->prefix}woocommerce_order_items oi ON woim.order_item_id = oi.order_item_id 
-                WHERE 
-                    meta_key = '_product_id' AND meta_value = %d
-                GROUP BY 
-                    order_id ORDER BY order_id DESC ;";
-		$order_ids = $wpdb->get_col( $wpdb->prepare( $query, $post_id ) );
+		$order_ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT order_id
+				FROM {$wpdb->prefix}woocommerce_order_itemmeta woim
+				LEFT JOIN {$wpdb->prefix}woocommerce_order_items oi ON woim.order_item_id = oi.order_item_id
+				WHERE meta_key = '_product_id' AND meta_value = %d
+				GROUP BY order_id ORDER BY order_id DESC",
+				$post_id
+			)
+		);
 
 		return $order_ids;
 	}
@@ -743,14 +853,25 @@ class Functions {
 		return $this->get_total_backers();
 	}
 	public function get_total_backers() {
-		$orders = $this->get_customers_by_product_query();
-		if ( $orders ) {
-			return $orders->post_count;
-		} else {
-			return 0;
-		}
+		$order_ids = $this->get_orders_by_ids(
+			$this->get_campaign_orders_id_list(),
+			array(
+				'type'   => 'shop_order',
+				'status' => 'wc-completed',
+				'return' => 'ids',
+			)
+		);
+		return count( $order_ids );
 	}
 
+	/**
+	 * Completed orders of the current campaign as a WP_Query.
+	 *
+	 * Only works with legacy (posts) order storage. Kept for backward
+	 * compatibility; use get_orders_by_ids() instead.
+	 *
+	 * @return \WP_Query|false
+	 */
 	public function get_customers_by_product_query() {
 		$order_ids = $this->get_campaign_orders_id_list();
 		if ( $order_ids ) {
@@ -785,7 +906,7 @@ class Functions {
 		$html .= "<div class='campaign_update_wrapper'>";
 
 		$html .= '<h3>';
-		$html .= apply_filters( 'wpcf_campaign_update_title', __( $post->post_title . '\'s Update', 'wp-crowdfunding' ) );
+		$html .= apply_filters( 'wpcf_campaign_update_title', sprintf( /* translators: %s: campaign title */ __( '%s\'s Update', 'wp-crowdfunding' ), $post->post_title ) );
 		$html .= '</h3>';
 
 		if ( is_array( $saved_campaign_update_a ) ) {
@@ -813,7 +934,7 @@ class Functions {
 		}
 		$html .= '</div>';
 
-		echo $html;
+		echo wp_kses_post( $html );
 	}
 
 	function limit_word_text( $text, $limit ) {
@@ -875,7 +996,7 @@ class Functions {
 
 		<script type="text/javascript">
 			// Set the date we're counting down to
-			let wpcfCountDownDate = "<?php echo $_nf_duration_start; ?>".split("-");
+			let wpcfCountDownDate = "<?php echo esc_js( $_nf_duration_start ); ?>".split("-");
 			wpcfCountDownDate = new Date(wpcfCountDownDate[1] + "/" + wpcfCountDownDate[0] + "/" + wpcfCountDownDate[2]).getTime();
 
 			// Update the count down every 1 second
@@ -940,5 +1061,357 @@ class Functions {
 	}
 	function getFundRaisedPercentFormat() {
 		return $this->get_fund_raised_percent_format();
+	}
+
+	/**
+	 * Allowed HTML for markup the plugin builds itself and that contains form
+	 * fields or embeds (dashboard forms, settings fields, donate form, video).
+	 *
+	 * @since 2.2.3
+	 *
+	 * @return array
+	 */
+	public function allowed_html() {
+		static $allowed = null;
+		if ( null !== $allowed ) {
+			return $allowed;
+		}
+		$common  = array(
+			'id'          => true,
+			'class'       => true,
+			'style'       => true,
+			'name'        => true,
+			'title'       => true,
+			'disabled'    => true,
+			'readonly'    => true,
+			'required'    => true,
+			'placeholder' => true,
+			'aria-label'  => true,
+			'data-*'      => true,
+		);
+		$allowed = array_merge(
+			wp_kses_allowed_html( 'post' ),
+			array(
+				'form'     => $common + array( 'action' => true, 'method' => true, 'enctype' => true, 'autocomplete' => true, 'novalidate' => true ),
+				'input'    => $common + array( 'type' => true, 'value' => true, 'checked' => true, 'min' => true, 'max' => true, 'step' => true, 'size' => true, 'maxlength' => true, 'autocomplete' => true, 'multiple' => true, 'accept' => true, 'pattern' => true ),
+				'select'   => $common + array( 'multiple' => true, 'size' => true ),
+				'option'   => array( 'value' => true, 'selected' => true, 'disabled' => true, 'class' => true, 'data-*' => true ),
+				'optgroup' => array( 'label' => true, 'disabled' => true ),
+				'textarea' => $common + array( 'rows' => true, 'cols' => true, 'maxlength' => true ),
+				'button'   => $common + array( 'type' => true, 'value' => true ),
+				'label'    => array( 'for' => true, 'class' => true, 'id' => true, 'style' => true ),
+				'fieldset' => array( 'class' => true, 'id' => true ),
+				'legend'   => array( 'class' => true ),
+				'canvas'   => array( 'id' => true, 'class' => true, 'width' => true, 'height' => true ),
+				'iframe'   => array( 'src' => true, 'width' => true, 'height' => true, 'frameborder' => true, 'allow' => true, 'allowfullscreen' => true, 'title' => true, 'loading' => true, 'referrerpolicy' => true, 'class' => true, 'id' => true, 'style' => true ),
+				'video'    => array( 'src' => true, 'width' => true, 'height' => true, 'controls' => true, 'poster' => true, 'preload' => true, 'class' => true, 'id' => true, 'style' => true, 'autoplay' => true, 'loop' => true, 'muted' => true, 'playsinline' => true ),
+				'source'   => array( 'src' => true, 'type' => true ),
+				'bdi'      => array(),
+			)
+		);
+		// WooCommerce images are responsive; keep their srcset and loading hints.
+		$allowed['img'] = array_merge(
+			isset( $allowed['img'] ) ? $allowed['img'] : array(),
+			array( 'srcset' => true, 'sizes' => true, 'loading' => true, 'decoding' => true, 'fetchpriority' => true )
+		);
+		// Marker so the kses filters below only relax CSS for this allow-list.
+		$allowed[ self::KSES_MARKER ] = array();
+
+		add_filter( 'pre_kses', array( $this, 'track_kses_context' ), 10, 2 );
+		add_filter( 'safe_style_css', array( $this, 'allow_display_style' ) );
+
+		return $allowed;
+	}
+
+	/**
+	 * Marker key identifying the plugin's own allow-list inside kses filters.
+	 */
+	const KSES_MARKER = 'wpcf-allowed-html';
+
+	/**
+	 * Whether the wp_kses() call currently running uses allowed_html().
+	 *
+	 * @var bool
+	 */
+	private $kses_is_plugin_markup = false;
+
+	/**
+	 * Record, at the start of every wp_kses() call, whether it uses the plugin allow-list.
+	 *
+	 * @since 2.2.3
+	 *
+	 * @param string       $content      Content being filtered.
+	 * @param array|string $allowed_html Allowed HTML for this call.
+	 * @return string Unchanged content.
+	 */
+	public function track_kses_context( $content, $allowed_html ) {
+		$this->kses_is_plugin_markup = is_array( $allowed_html ) && isset( $allowed_html[ self::KSES_MARKER ] );
+		return $content;
+	}
+
+	/**
+	 * Allow the CSS display property, used by the plugin's show/hide toggles,
+	 * only while filtering the plugin's own markup.
+	 *
+	 * @since 2.2.3
+	 *
+	 * @param string[] $properties Allowed CSS properties.
+	 * @return string[]
+	 */
+	public function allow_display_style( $properties ) {
+		if ( $this->kses_is_plugin_markup ) {
+			$properties[] = 'display';
+		}
+		return $properties;
+	}
+
+	/**
+	 * Whether visitors may register through the plugin's registration form.
+	 *
+	 * Defaults to allowed so existing installs keep working until an admin turns it off.
+	 *
+	 * @since 2.2.3
+	 *
+	 * @return bool
+	 */
+	public function is_registration_allowed() {
+		return 'false' !== get_option( 'wpcf_allow_registration', 'true' );
+	}
+
+	/**
+	 * Whether the "Backed User" tab is shown on campaign product pages.
+	 *
+	 * Set in WP Crowdfunding > Settings > General. Defaults to shown so
+	 * existing installs keep working until an admin turns it off.
+	 *
+	 * @since 2.2.3
+	 *
+	 * @return bool
+	 */
+	public function is_backed_user_tab_enabled() {
+		return 'false' !== get_option( 'wpcf_show_backed_user_tab', 'true' );
+	}
+
+	/**
+	 * Whether a backer's name and email must be hidden on public backer lists.
+	 *
+	 * True when the backer ticked "Make me anonymous" at checkout, or when the
+	 * campaign is set to mark all contributors as anonymous.
+	 *
+	 * @since 2.2.3
+	 *
+	 * @param \WC_Abstract_Order $order       Backer's order.
+	 * @param int                $campaign_id Campaign product ID.
+	 * @return bool
+	 */
+	public function is_backer_anonymous( $order, $campaign_id ) {
+		if ( '1' === (string) get_post_meta( absint( $campaign_id ), 'wpneo_mark_contributors_as_anonymous', true ) ) {
+			return true;
+		}
+		return $order instanceof \WC_Abstract_Order && 'true' === (string) $order->get_meta( 'mark_name_anonymous', true );
+	}
+
+	/**
+	 * Whether a column of the "Backed User" tab is shown.
+	 *
+	 * Set in WP Crowdfunding > Settings > General. Defaults to shown so
+	 * existing installs keep working until an admin turns it off.
+	 *
+	 * @since 2.2.3
+	 *
+	 * @param string $column 'email' or 'amount'.
+	 * @return bool
+	 */
+	public function is_backed_user_column_enabled( $column ) {
+		$options = array(
+			'email'  => 'wpcf_backed_user_show_email',
+			'amount' => 'wpcf_backed_user_show_amount',
+		);
+		if ( ! isset( $options[ $column ] ) ) {
+			return false;
+		}
+		return 'false' !== get_option( $options[ $column ], 'true' );
+	}
+
+	/**
+	 * Rewards of a campaign, sorted by pledge amount ascending.
+	 *
+	 * This is the same order the reward forms render in, so the 1-based
+	 * `wpneo_rewards_index` they post maps to `$rewards[ $index - 1 ]`.
+	 *
+	 * @since 2.2.3
+	 *
+	 * @param int $campaign_id Campaign (product) ID.
+	 * @return array
+	 */
+	public function get_sorted_campaign_rewards( $campaign_id ) {
+		$raw = get_post_meta( absint( $campaign_id ), 'wpneo_reward', true );
+		if ( empty( $raw ) || ! is_string( $raw ) ) {
+			return array();
+		}
+
+		$rewards = json_decode( $raw, true );
+		if ( ! is_array( $rewards ) ) {
+			$rewards = json_decode( stripslashes( $raw ), true );
+		}
+		if ( ! is_array( $rewards ) ) {
+			return array();
+		}
+
+		$amount = array();
+		foreach ( $rewards as $key => $row ) {
+			if ( ! is_array( $row ) ) {
+				unset( $rewards[ $key ] );
+				continue;
+			}
+			$rewards[ $key ]['wpneo_rewards_pladge_amount'] = isset( $row['wpneo_rewards_pladge_amount'] ) ? intval( $row['wpneo_rewards_pladge_amount'] ) : 0;
+			$amount[ $key ] = $rewards[ $key ]['wpneo_rewards_pladge_amount'];
+		}
+		array_multisort( $amount, SORT_ASC, $rewards );
+
+		return array_values( $rewards );
+	}
+
+	/**
+	 * Get one reward of a campaign from the server-side data.
+	 *
+	 * @since 2.2.3
+	 *
+	 * @param int $campaign_id  Campaign (product) ID.
+	 * @param int $reward_index 1-based index as posted by the reward forms.
+	 * @return array|null Reward data, or null when it does not exist.
+	 */
+	public function get_campaign_reward( $campaign_id, $reward_index ) {
+		$reward_index = absint( $reward_index );
+		if ( $reward_index < 1 ) {
+			return null;
+		}
+		$rewards = $this->get_sorted_campaign_rewards( $campaign_id );
+		return isset( $rewards[ $reward_index - 1 ] ) ? $rewards[ $reward_index - 1 ] : null;
+	}
+
+	/**
+	 * Whether a reward still has backer slots left.
+	 *
+	 * Mirrors the "Reward no longer available" check in the reward templates.
+	 *
+	 * @since 2.2.3
+	 *
+	 * @param int $campaign_id  Campaign (product) ID.
+	 * @param int $reward_index 1-based reward index.
+	 * @return bool
+	 */
+	public function is_reward_available( $campaign_id, $reward_index ) {
+		$rewards = $this->get_sorted_campaign_rewards( $campaign_id );
+		$pos     = absint( $reward_index ) - 1;
+		if ( $pos < 0 || ! isset( $rewards[ $pos ] ) ) {
+			return false;
+		}
+
+		$reward = $rewards[ $pos ];
+		$limit  = isset( $reward['wpneo_rewards_item_limit'] ) ? intval( $reward['wpneo_rewards_item_limit'] ) : 0;
+		if ( $limit <= 0 || ! function_exists( 'wpcf_campaign_order_number_data' ) ) {
+			return true;
+		}
+
+		$min_data = intval( $reward['wpneo_rewards_pladge_amount'] );
+		$max_data = isset( $rewards[ $pos + 1 ] ) && ! empty( $rewards[ $pos + 1 ]['wpneo_rewards_pladge_amount'] )
+			? intval( $rewards[ $pos + 1 ]['wpneo_rewards_pladge_amount'] ) - 1
+			: 9000000000;
+		$orders   = (int) wpcf_campaign_order_number_data( $min_data, $max_data, $campaign_id );
+
+		return $orders < $limit;
+	}
+
+	/**
+	 * A price formatted as plain text, for messages shown outside HTML.
+	 *
+	 * @since 2.2.3
+	 *
+	 * @param float|string $amount Amount.
+	 * @return string
+	 */
+	private function plain_price( $amount ) {
+		return trim( html_entity_decode( wp_strip_all_tags( wc_price( $amount ) ), ENT_QUOTES, get_bloginfo( 'charset' ) ) );
+	}
+
+	/**
+	 * Validate a pledge amount on the server.
+	 *
+	 * The minimum, maximum and reward tier amounts are also enforced in the
+	 * browser, but that can be bypassed, so every add-to-cart path must
+	 * validate here before the amount is stored or used as a cart price.
+	 *
+	 * @since 2.2.3
+	 *
+	 * @param int   $campaign_id  Campaign (product) ID.
+	 * @param mixed $raw_amount   Amount as submitted (unslashed or not).
+	 * @param int   $reward_index Optional 1-based reward index (0 = no reward).
+	 * @return float|\WP_Error Validated amount, or an error.
+	 */
+	public function validate_pledge_amount( $campaign_id, $raw_amount, $reward_index = 0 ) {
+		$campaign_id = absint( $campaign_id );
+		$product     = $campaign_id ? wc_get_product( $campaign_id ) : false;
+
+		if ( ! $product || ! $product->is_type( 'crowdfunding' ) || 'publish' !== get_post_status( $campaign_id ) ) {
+			return new \WP_Error( 'wpcf_invalid_campaign', __( 'This campaign is not available.', 'wp-crowdfunding' ) );
+		}
+
+		if ( ! $this->is_campaign_valid( $campaign_id ) ) {
+			return new \WP_Error( 'wpcf_campaign_closed', __( 'This campaign is no longer accepting pledges.', 'wp-crowdfunding' ) );
+		}
+
+		if ( is_array( $raw_amount ) || is_object( $raw_amount ) ) {
+			return new \WP_Error( 'wpcf_invalid_amount', __( 'Please enter a valid pledge amount.', 'wp-crowdfunding' ) );
+		}
+
+		$amount = wc_format_decimal( trim( wp_unslash( (string) $raw_amount ) ) );
+		if ( '' === $amount || ! is_numeric( $amount ) ) {
+			return new \WP_Error( 'wpcf_invalid_amount', __( 'Please enter a valid pledge amount.', 'wp-crowdfunding' ) );
+		}
+
+		$amount = (float) $amount;
+		if ( ! is_finite( $amount ) || $amount <= 0 ) {
+			return new \WP_Error( 'wpcf_invalid_amount', __( 'Please enter a valid pledge amount.', 'wp-crowdfunding' ) );
+		}
+
+		$min_price = get_post_meta( $campaign_id, 'wpneo_funding_minimum_price', true );
+		if ( is_numeric( $min_price ) && (float) $min_price > 0 && $amount < (float) $min_price ) {
+			return new \WP_Error(
+				'wpcf_amount_below_min',
+				/* translators: %s: minimum pledge amount */
+				sprintf( __( 'The minimum pledge amount is %s.', 'wp-crowdfunding' ), $this->plain_price( $min_price ) )
+			);
+		}
+
+		$max_price = get_post_meta( $campaign_id, 'wpneo_funding_maximum_price', true );
+		if ( is_numeric( $max_price ) && (float) $max_price > 0 && $amount > (float) $max_price ) {
+			return new \WP_Error(
+				'wpcf_amount_above_max',
+				/* translators: %s: maximum pledge amount */
+				sprintf( __( 'The maximum pledge amount is %s.', 'wp-crowdfunding' ), $this->plain_price( $max_price ) )
+			);
+		}
+
+		$reward_index = absint( $reward_index );
+		if ( $reward_index > 0 ) {
+			$reward = $this->get_campaign_reward( $campaign_id, $reward_index );
+			if ( null === $reward ) {
+				return new \WP_Error( 'wpcf_invalid_reward', __( 'The selected reward is not available.', 'wp-crowdfunding' ) );
+			}
+			if ( ! $this->is_reward_available( $campaign_id, $reward_index ) ) {
+				return new \WP_Error( 'wpcf_reward_sold_out', __( 'The selected reward is no longer available.', 'wp-crowdfunding' ) );
+			}
+			$reward_amount = (float) $reward['wpneo_rewards_pladge_amount'];
+			if ( $amount < $reward_amount ) {
+				return new \WP_Error(
+					'wpcf_amount_below_reward',
+					/* translators: %s: reward pledge amount */
+					sprintf( __( 'The selected reward requires a pledge of at least %s.', 'wp-crowdfunding' ), $this->plain_price( $reward_amount ) )
+				);
+			}
+		}
+
+		return $amount;
 	}
 }
