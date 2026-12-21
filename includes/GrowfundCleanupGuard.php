@@ -17,6 +17,9 @@ if ( ! class_exists( 'WPCF\GrowfundCleanupGuard' ) ) {
 		public function __construct() {
 			add_action( 'wp_ajax_wpcf_gf_removal_start', array( $this, 'guard_start' ), 1 );
 			add_action( 'wp_ajax_wpcf_gf_removal_batch', array( $this, 'guard_permission' ), 1 );
+			// Going back deletes orders too.
+			add_action( 'wp_ajax_wpcf_gf_rollback_start', array( $this, 'guard_permission' ), 1 );
+			add_action( 'wp_ajax_wpcf_gf_rollback_batch', array( $this, 'guard_permission' ), 1 );
 			add_action( 'wp_ajax_wpcf_gf_deactivate_crowdfunding', array( $this, 'guard_permission' ), 1 );
 		}
 
@@ -32,7 +35,7 @@ if ( ! class_exists( 'WPCF\GrowfundCleanupGuard' ) ) {
 
 		public function guard_permission() {
 			if ( ! self::allowed() ) {
-				wp_send_json_error( array( 'message' => __( 'Only a full administrator can delete the old data.', 'wp-crowdfunding' ) ), 403 );
+				wp_send_json_error( array( 'message' => __( 'Only a full administrator can do this.', 'wp-crowdfunding' ) ), 403 );
 			}
 		}
 

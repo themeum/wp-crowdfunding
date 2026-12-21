@@ -136,8 +136,8 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Environment' ) ) {
 			return sprintf(
 				/* translators: 1: number of orders, 2: amount */
 				_n(
-					'%1$d contribution is still "Processing" (%2$s). WP Crowdfunding counted only completed orders as raised; Growfund also counts paid orders that are still processing, so the raised amounts of your campaigns can be higher after migrating.',
-					'%1$d contributions are still "Processing" (%2$s). WP Crowdfunding counted only completed orders as raised; Growfund also counts paid orders that are still processing, so the raised amounts of your campaigns can be higher after migrating.',
+					'%1$d contribution is still "Processing" (%2$s). Growfund counts it as raised, WP Crowdfunding did not, so campaign totals may be higher.',
+					'%1$d contributions are still "Processing" (%2$s). Growfund counts them as raised, WP Crowdfunding did not, so campaign totals may be higher.',
 					$processing['orders'],
 					'wp-crowdfunding'
 				),
@@ -151,7 +151,8 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Environment' ) ) {
 		 */
 		protected static function processing_orders() {
 			try {
-				$hpos = 0 === strpos( ( new \WPCF\Growfund_Migration\Orders\Order_Storage_Strategy_Resolver() )->resolve()->key(), 'hpos' );
+				// The authoritative storage, read from WooCommerce's setting (no Growfund needed yet).
+				$hpos = 'yes' === get_option( 'woocommerce_custom_orders_table_enabled' );
 				return Source::processing_orders( $hpos );
 			} catch ( \Throwable $e ) {
 				return array(

@@ -4,6 +4,7 @@ namespace WPCF;
 
 defined( 'ABSPATH' ) || exit;
 
+use WPCF\Growfund_Migration\Dormant;
 use WPCF\Growfund_Migration\Migration;
 use WPCF\Growfund_Migration\Migration_Controller;
 use WPCF\Growfund_Migration\Removal;
@@ -17,6 +18,8 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 	class MigrateIntoGrowfund {
 
 		const PAGE_SLUG   = 'wpcf-migrate-growfund';
+		const HOME_SLUG   = 'wpcf-home';
+		const UNDO_SLUG   = 'wpcf-gf-undo';
 		const SNOOZE_META = 'wpcf_growfund_notice_snoozed_until';
 		const SNOOZE_DAYS = 7;
 		const RUNNING     = 'wpcf_gf_migrating';
@@ -33,6 +36,7 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 			add_filter( 'plugin_action_links_' . WPCF_BASENAME, array( $this, 'action_links' ) );
 			add_action( 'admin_menu', array( $this, 'register_page' ), 99 );
 			add_action( 'admin_menu', array( $this, 'register_housekeeping' ), 100 );
+			add_action( 'admin_head', array( $this, 'hide_submenu' ) );
 			// The old data has a screen of its own, so drop the settings tab the migration adds.
 			add_filter( 'wpcf_settings_panel_tabs', array( $this, 'remove_settings_tab' ), 99 );
 			add_filter( 'admin_body_class', array( $this, 'body_class' ) );
@@ -64,6 +68,7 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 			$pro = 'wp-crowdfunding-pro/wp-crowdfunding-pro.php';
 			if ( current_user_can( 'activate_plugins' ) && is_plugin_active( $pro ) ) {
 				deactivate_plugins( $pro );
+				update_option( Dormant::PRO_OPTION, 1, false );
 			}
 		}
 
@@ -220,9 +225,21 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 		/* ---------- Menu and assets ---------- */
 
 		public function register_page() {
-			// Once quiet, WP Crowdfunding has no menu of its own; the finished screen stays reachable unlisted.
+			// The plugin's home: where the sidebar link lands. Gone once the site is on Growfund.
+			if ( ! Migration::is_completed() ) {
+				add_submenu_page(
+					'wpcf-crowdfunding',
+					__( 'WP Crowdfunding', 'wp-crowdfunding' ),
+					__( 'Home', 'wp-crowdfunding' ),
+					'manage_options',
+					self::HOME_SLUG,
+					array( $this, 'render_home' )
+				);
+			}
+
+			// Not listed in the menu: it is reached from Home, the banner and the plugin links.
 			add_submenu_page(
-				Migration::is_completed() ? 'options.php' : 'wpcf-crowdfunding',
+				'options.php',
 				__( 'Migrate to Growfund', 'wp-crowdfunding' ),
 				__( 'Migrate to Growfund', 'wp-crowdfunding' ),
 				'manage_options',
@@ -230,12 +247,12 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 				array( $this, 'render_page' )
 			);
 
-			// Put it first. WordPress sends the top-level menu link to the first submenu item,
-			// so this is also where "WP Crowdfunding" in the sidebar now lands.
+			// Home first. WordPress sends the top-level menu link to the first submenu item,
+			// so this is also where "WP Crowdfunding" in the sidebar lands.
 			global $submenu;
 			if ( ! empty( $submenu['wpcf-crowdfunding'] ) ) {
 				foreach ( $submenu['wpcf-crowdfunding'] as $i => $item ) {
-					if ( self::PAGE_SLUG === $item[2] ) {
+					if ( self::HOME_SLUG === $item[2] ) {
 						unset( $submenu['wpcf-crowdfunding'][ $i ] );
 						array_unshift( $submenu['wpcf-crowdfunding'], $item );
 						break;
@@ -251,7 +268,14 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 		 * then come here to bring over anything added since, and to remove the old data.
 		 */
 		public function register_housekeeping() {
-			if ( ! Migration::is_completed() || ! GrowfundCleanupGuard::allowed() || ! class_exists( '\Growfund\QueryBuilder' ) ) {
+			if ( ! GrowfundCleanupGuard::allowed() || ! class_exists( '\Growfund\QueryBuilder' ) ) {
+				return;
+			}
+			if ( ! Migration::is_completed() ) {
+				// A migration that stopped part way can be undone from an unlisted screen.
+				if ( Migration::has_run() ) {
+					add_submenu_page( 'options.php', __( 'Undo the migration', 'wp-crowdfunding' ), __( 'Undo the migration', 'wp-crowdfunding' ), 'manage_options', self::UNDO_SLUG, array( $this, 'render_undo' ) );
+				}
 				return;
 			}
 			add_menu_page(
@@ -260,9 +284,17 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 				'manage_options',
 				self::KEEPING,
 				array( $this, 'render_housekeeping' ),
-				'dashicons-trash',
+				WPCF_DIR_URL . 'assets/images/menu-icon.svg',
 				81
 			);
+			add_action( 'admin_head', array( $this, 'housekeeping_menu_style' ) );
+		}
+
+		/**
+		 * Same look as the regular "WP Crowdfunding" menu item: label on one line, icon level with it.
+		 */
+		public function housekeeping_menu_style() {
+			echo '<style>#adminmenu .toplevel_page_' . esc_attr( self::KEEPING ) . ' .wp-menu-name{white-space:nowrap;letter-spacing:-.01em;padding-right:4px}#adminmenu .toplevel_page_' . esc_attr( self::KEEPING ) . ' .wp-menu-image img{opacity:1;width:20px;height:20px;padding:7px 0 0;box-sizing:content-box}</style>';
 		}
 
 		public function action_links( $links ) {
@@ -276,6 +308,12 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 			EraseCrowdfundingData::enqueue_assets();
 			wp_enqueue_style( 'wpcf-gf-housekeeping', WPCF_DIR_URL . 'assets/css/dist/growfund-housekeeping.css', array(), wpcf_asset_version( 'assets/css/dist/growfund-housekeeping.css' ) );
 			include WPCF_DIR_PATH . 'includes/views/growfund-housekeeping.php';
+		}
+
+		public function render_undo() {
+			EraseCrowdfundingData::enqueue_assets();
+			wp_enqueue_style( 'wpcf-gf-housekeeping', WPCF_DIR_URL . 'assets/css/dist/growfund-housekeeping.css', array(), wpcf_asset_version( 'assets/css/dist/growfund-housekeeping.css' ) );
+			include WPCF_DIR_PATH . 'includes/views/growfund-undo.php';
 		}
 
 		public function remove_settings_tab( $tabs ) {
@@ -292,8 +330,7 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 				return;
 			}
 			$screen = get_current_screen();
-			$here   = $screen && ( 'plugins' === $screen->id || false !== strpos( $screen->id, 'wpcf' ) );
-			if ( ! $here ) {
+			if ( ! self::is_notice_screen( $screen ) ) {
 				return;
 			}
 			wp_enqueue_style( 'wpcf-gf-screens', WPCF_DIR_URL . 'assets/css/dist/migrate-wizard.css', array( 'dashicons' ), wpcf_asset_version( 'assets/css/dist/migrate-wizard.css' ) );
@@ -333,12 +370,21 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 
 		/* ---------- Banner ---------- */
 
+		/**
+		 * Screens that show the banner: the Dashboard, Plugins and WP Crowdfunding's own.
+		 *
+		 * @param \WP_Screen|null $screen Current screen.
+		 */
+		protected static function is_notice_screen( $screen ) {
+			return $screen && false === strpos( $screen->id, self::HOME_SLUG ) && false === strpos( $screen->id, self::UNDO_SLUG ) && ( in_array( $screen->id, array( 'dashboard', 'plugins' ), true ) || false !== strpos( $screen->id, 'wpcf' ) );
+		}
+
 		public function maybe_render_admin_notice() {
 			$screen = get_current_screen();
 			if ( ! current_user_can( 'manage_options' ) || ! $screen || $this->is_migration_screen() || ! EraseCrowdfundingData::should_show_notice() ) {
 				return;
 			}
-			if ( 'plugins' !== $screen->id && false === strpos( $screen->id, 'wpcf' ) ) {
+			if ( ! self::is_notice_screen( $screen ) ) {
 				return;
 			}
 			// A run that was started is always offered, so it can be finished.
@@ -355,14 +401,17 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 					<div class="wpcf-gf-notice__text">
 						<h3 id="wpcf-gf-notice-title"><?php esc_html_e( 'WP Crowdfunding is now Growfund', 'wp-crowdfunding' ); ?></h3>
 						<p>
-							<?php esc_html_e( 'WP Crowdfunding will stop receiving new features and will be removed from WordPress.org. Your campaigns and contributions are copied into Growfund, and your original data stays until you choose to remove it.', 'wp-crowdfunding' ); ?>
+							<?php esc_html_e( 'As part of our rebranding, all future development and updates will continue under Growfund. WP Crowdfunding will no longer receive updates.', 'wp-crowdfunding' ); ?>
+						</p>
+						<p>
+							<?php esc_html_e( 'Easily migrate your existing campaigns and contributions to Growfund while keeping your original data intact.', 'wp-crowdfunding' ); ?>
 							<a class="wpcf-gf-link" href="https://growfund.com/blog/wp-crowdfunding-is-now-growfund/" target="_blank" rel="noopener"><?php esc_html_e( 'Read the announcement', 'wp-crowdfunding' ); ?><span class="screen-reader-text"> <?php esc_html_e( '(opens in a new tab)', 'wp-crowdfunding' ); ?></span><span aria-hidden="true"> &#8599;</span></a>
 						</p>
 					</div>
 					<div class="wpcf-gf-notice__actions">
 						<a class="wpcf-gf-btn wpcf-gf-btn--primary" href="<?php echo esc_url( $this->page_url() ); ?>">
 							<span class="dashicons dashicons-randomize" aria-hidden="true"></span>
-							<?php Migration::has_run() ? esc_html_e( 'Continue migration', 'wp-crowdfunding' ) : esc_html_e( 'Start safe migration', 'wp-crowdfunding' ); ?>
+							<?php Migration::has_run() ? esc_html_e( 'Continue migration', 'wp-crowdfunding' ) : esc_html_e( 'Migrate to Growfund', 'wp-crowdfunding' ); ?>
 						</a>
 						<button type="button" class="wpcf-gf-btn wpcf-gf-btn--ghost" id="wpcf-gf-snooze" data-kind="notice" data-notice="wpcf-gf-notice" title="<?php echo esc_attr( sprintf( /* translators: %d: days */ __( 'Hide this for %d days', 'wp-crowdfunding' ), self::SNOOZE_DAYS ) ); ?>">
 							<span class="dashicons dashicons-clock" aria-hidden="true"></span>
@@ -371,6 +420,76 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 					</div>
 				</div>
 				<img class="wpcf-gf-notice__promo-art" src="<?php echo esc_url( $this->img( 'rebrand-banner.png' ) ); ?>" alt="" width="640" height="265" aria-hidden="true" />
+			</div>
+			<?php
+		}
+
+		/**
+		 * The sidebar shows just "WP Crowdfunding", which opens Home; Add-ons and Settings are
+		 * linked from there. The pages stay registered, only their menu list is hidden.
+		 */
+		public function hide_submenu() {
+			if ( Migration::is_completed() ) {
+				return;
+			}
+			echo '<style>#adminmenu #toplevel_page_wpcf-crowdfunding .wp-submenu{display:none!important}</style>';
+		}
+
+		/* ---------- Home ---------- */
+
+		/** Every page in the hidden submenu, as [label, URL] for the current user. */
+		protected function menu_links() {
+			global $submenu;
+			$links = array();
+			foreach ( isset( $submenu['wpcf-crowdfunding'] ) ? $submenu['wpcf-crowdfunding'] : array() as $item ) {
+				if ( self::HOME_SLUG === $item[2] || ! current_user_can( $item[1] ) ) {
+					continue;
+				}
+				$url     = menu_page_url( $item[2], false );
+				$links[] = array( trim( wp_strip_all_tags( $item[0] ) ), $url ? html_entity_decode( $url ) : admin_url( $item[2] ) );
+			}
+			return $links;
+		}
+
+		public function render_home() {
+			$more = array(
+				array( __( 'Migration guide', 'wp-crowdfunding' ), 'https://growfund.com/docs/migration/migrating-from-wp-crowdfunding-to-growfund/' ),
+				array( __( 'Announcement', 'wp-crowdfunding' ), 'https://growfund.com/blog/wp-crowdfunding-is-now-growfund/' ),
+			);
+			$links = array_merge( $this->menu_links(), $more );
+			?>
+			<style>
+				.wpcf-home{max-width:880px;margin:24px 20px 0 0}
+				.wpcf-home__hero{display:flex;gap:24px;align-items:center;justify-content:space-between;background:#fff;border:1px solid #dcdcde;border-radius:12px;padding:28px 32px}
+				.wpcf-home__hero h2{margin:0 0 8px;font-size:22px}
+				.wpcf-home__hero p{margin:0 0 8px;font-size:14px;line-height:1.6;color:#3c434a;max-width:48ch}
+				.wpcf-home__hero img{width:240px;height:auto;border-radius:8px;flex:none}
+				.wpcf-home__actions{display:flex;gap:12px;align-items:center;margin-top:16px}
+				.wpcf-home__links{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;margin:16px 0 0;padding:0;list-style:none}
+				.wpcf-home__links a{display:block;background:#fff;border:1px solid #dcdcde;border-radius:12px;padding:14px 16px;text-decoration:none;font-weight:600}
+				.wpcf-home__links a:hover{border-color:#2271b1}
+				@media(max-width:782px){.wpcf-home__hero{flex-direction:column;align-items:flex-start}.wpcf-home__links{grid-template-columns:1fr 1fr}}
+			</style>
+			<div class="wrap wpcf-home">
+				<h1><?php esc_html_e( 'WP Crowdfunding', 'wp-crowdfunding' ); ?></h1>
+				<div class="wpcf-home__hero">
+					<div>
+						<h2><?php esc_html_e( 'WP Crowdfunding is now Growfund', 'wp-crowdfunding' ); ?></h2>
+						<p><?php esc_html_e( 'As part of our rebranding, all future development and updates will continue under Growfund. WP Crowdfunding will no longer receive updates.', 'wp-crowdfunding' ); ?></p>
+						<p><?php esc_html_e( 'Easily migrate your existing campaigns and contributions to Growfund while keeping your original data intact.', 'wp-crowdfunding' ); ?></p>
+						<div class="wpcf-home__actions">
+							<a class="button button-primary button-hero" href="<?php echo esc_url( $this->page_url() ); ?>"><?php Migration::has_run() ? esc_html_e( 'Continue migration', 'wp-crowdfunding' ) : esc_html_e( 'Migrate to Growfund', 'wp-crowdfunding' ); ?></a>
+							<a href="https://growfund.com/blog/wp-crowdfunding-is-now-growfund/" target="_blank" rel="noopener"><?php esc_html_e( 'Read the announcement', 'wp-crowdfunding' ); ?><span class="screen-reader-text"> <?php esc_html_e( '(opens in a new tab)', 'wp-crowdfunding' ); ?></span> <span aria-hidden="true">&#8599;</span></a>
+						</div>
+					</div>
+					<img src="<?php echo esc_url( $this->img( 'rebrand-banner.png' ) ); ?>" alt="" width="640" height="265" aria-hidden="true" />
+				</div>
+
+				<ul class="wpcf-home__links">
+					<?php foreach ( $links as $link ) : ?>
+						<li><a href="<?php echo esc_url( $link[1] ); ?>"<?php echo 0 === strpos( $link[1], 'https://growfund.com' ) ? ' target="_blank" rel="noopener"' : ''; ?>><?php echo esc_html( $link[0] ); ?></a></li>
+					<?php endforeach; ?>
+				</ul>
 			</div>
 			<?php
 		}
@@ -420,22 +539,25 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 									<li><strong><?php echo esc_html( number_format_i18n( $counts['contributions'] ) ); ?></strong><span><?php esc_html_e( 'Contributions', 'wp-crowdfunding' ); ?></span></li>
 								</ul>
 								<ul class="gfw__facts">
-									<li><span class="dashicons dashicons-backup" aria-hidden="true"></span><div><strong><?php esc_html_e( 'Safe to try.', 'wp-crowdfunding' ); ?></strong> <?php esc_html_e( 'Your data is copied, and the originals stay.', 'wp-crowdfunding' ); ?></div></li>
+									<li><span class="dashicons dashicons-backup" aria-hidden="true"></span><div><strong><?php esc_html_e( 'Safe to try.', 'wp-crowdfunding' ); ?></strong> <?php esc_html_e( 'Your data is copied. The originals stay until you delete them.', 'wp-crowdfunding' ); ?></div></li>
 									<li><span class="dashicons dashicons-randomize" aria-hidden="true"></span><div><strong><?php esc_html_e( 'What moves.', 'wp-crowdfunding' ); ?></strong> <?php esc_html_e( 'Campaigns, rewards, contributions, comments, bookmarks and wallet records.', 'wp-crowdfunding' ); ?></div></li>
-									<li><span class="dashicons dashicons-cart" aria-hidden="true"></span><div><strong><?php esc_html_e( 'Your orders.', 'wp-crowdfunding' ); ?></strong> <?php esc_html_e( 'Each contribution order is copied. WooCommerce lists each one once, and the originals stay out of sight until you delete the old data.', 'wp-crowdfunding' ); ?></div></li>
+									<li><span class="dashicons dashicons-cart" aria-hidden="true"></span><div><strong><?php esc_html_e( 'Your orders.', 'wp-crowdfunding' ); ?></strong> <?php esc_html_e( 'Each order is copied. WooCommerce lists it once; the originals stay hidden until you delete the old data.', 'wp-crowdfunding' ); ?></div></li>
 									<?php $processing_notice = \WPCF\Growfund_Migration\Environment::processing_notice(); ?>
 									<?php if ( '' !== $processing_notice ) : ?>
 										<li><span class="dashicons dashicons-warning" aria-hidden="true"></span><div><strong><?php esc_html_e( 'Raised amounts.', 'wp-crowdfunding' ); ?></strong> <?php echo esc_html( $processing_notice ); ?></div></li>
 									<?php endif; ?>
 									<li><span class="dashicons dashicons-info-outline" aria-hidden="true"></span><div><strong><?php esc_html_e( 'What changes.', 'wp-crowdfunding' ); ?></strong>
-										<?php echo esc_html( 'donation' === $mode ? __( 'Growfund is set up for donations, to match your campaigns.', 'wp-crowdfunding' ) : __( 'Growfund is set up for reward-based crowdfunding, to match your campaigns.', 'wp-crowdfunding' ) ); ?>
-										<?php esc_html_e( 'WP Crowdfunding gets no new features and leaves WordPress.org.', 'wp-crowdfunding' ); ?></div></li>
+										<?php echo esc_html( 'donation' === $mode ? __( 'Growfund is set up for donations, like your campaigns.', 'wp-crowdfunding' ) : __( 'Growfund is set up for rewards, like your campaigns.', 'wp-crowdfunding' ) ); ?>
+										<?php esc_html_e( 'WP Crowdfunding gets no new features and will leave WordPress.org.', 'wp-crowdfunding' ); ?></div></li>
 									<?php if ( ! $installed ) : ?>
 										<li><span class="dashicons dashicons-download" aria-hidden="true"></span><div><?php esc_html_e( 'Growfund is installed from WordPress.org when you start.', 'wp-crowdfunding' ); ?></div></li>
 									<?php endif; ?>
 								</ul>
-								<a class="wpcf-gf-link" href="https://growfund.com/docs/migrating-from-wp-crowdfunding-to-growfund/" target="_blank" rel="noopener"><?php esc_html_e( 'Read the migration guide', 'wp-crowdfunding' ); ?> <span aria-hidden="true">&#8599;</span></a>
+								<?php if ( ! $completed && Migration::has_run() && GrowfundCleanupGuard::allowed() && class_exists( '\Growfund\QueryBuilder' ) ) : ?>
+									<p><a class="wpcf-gf-link" href="<?php echo esc_url( admin_url( 'admin.php?page=' . self::UNDO_SLUG ) ); ?>"><?php esc_html_e( 'Undo this migration instead', 'wp-crowdfunding' ); ?></a></p>
+								<?php endif; ?>
 								<div class="gfw__actions">
+									<a class="wpcf-gf-link" style="margin:0 auto 0 0" href="https://growfund.com/docs/migration/migrating-from-wp-crowdfunding-to-growfund/" target="_blank" rel="noopener"><?php esc_html_e( 'Read the migration guide', 'wp-crowdfunding' ); ?> <span aria-hidden="true">&#8599;</span></a>
 									<a class="wpcf-gf-btn wpcf-gf-btn--text" href="<?php echo esc_url( $back ); ?>"><?php esc_html_e( 'Cancel', 'wp-crowdfunding' ); ?></a>
 									<button type="button" class="wpcf-gf-btn wpcf-gf-btn--primary" id="wpcf-gf-start"><?php Migration::has_run() ? esc_html_e( 'Resume migration', 'wp-crowdfunding' ) : esc_html_e( 'Start safe migration', 'wp-crowdfunding' ); ?><?php echo $arrow; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?></button>
 								</div>
@@ -469,6 +591,9 @@ if ( ! class_exists( 'WPCF\MigrateIntoGrowfund' ) ) {
 								<ul class="gfw__rows" id="wpcf-gf-result" hidden></ul>
 								<ul class="gfw__facts">
 									<li><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span><div><strong><?php esc_html_e( 'Your originals are still here.', 'wp-crowdfunding' ); ?></strong> <?php esc_html_e( 'Check your campaigns in Growfund. When everything works as you expect, delete the old data from WP Crowdfunding → Delete old data.', 'wp-crowdfunding' ); ?></div></li>
+									<?php if ( is_plugin_active( Dormant::PRO ) || get_option( Dormant::PRO_OPTION ) ) : ?>
+									<li><span class="dashicons dashicons-info-outline" aria-hidden="true"></span><div><strong><?php esc_html_e( 'WP Crowdfunding Pro was switched off.', 'wp-crowdfunding' ); ?></strong> <?php esc_html_e( 'It works with WP Crowdfunding, which Growfund replaces. Growfund Pro is a separate plugin with its own license, for the Pro-only screens.', 'wp-crowdfunding' ); ?> <a class="wpcf-gf-link" href="https://growfund.com" target="_blank" rel="noopener"><?php esc_html_e( 'About Growfund Pro', 'wp-crowdfunding' ); ?> &#8599;</a></div></li>
+									<?php endif; ?>
 								</ul>
 								<div class="gfw__actions">
 									<a class="wpcf-gf-btn wpcf-gf-btn--primary" href="<?php echo esc_url( admin_url( 'admin.php?page=growfund' ) ); ?>"><?php esc_html_e( 'Open Growfund', 'wp-crowdfunding' ); ?><?php echo $arrow; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></a>

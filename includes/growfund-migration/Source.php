@@ -142,15 +142,43 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Source' ) ) {
 			return Db::table( 'woocommerce_order_items' ) . ' oi
 				INNER JOIN ' . Db::table( 'woocommerce_order_itemmeta' ) . ' im ON im.order_item_id = oi.order_item_id AND im.meta_key = :pkey
 				INNER JOIN ' . Db::table( 'term_relationships' ) . ' tr ON tr.object_id = CAST(im.meta_value AS UNSIGNED) AND tr.term_taxonomy_id = :tt
-				WHERE oi.order_item_type = :itype';
+				WHERE oi.order_item_type = :itype
+				AND NOT EXISTS (SELECT 1 FROM ' . Db::table( 'posts' ) . ' rp WHERE rp.ID = oi.order_id AND rp.post_type = :rtype1)'
+				. ( self::has_table( 'wc_orders' ) ? ' AND NOT EXISTS (SELECT 1 FROM ' . Db::table( 'wc_orders' ) . ' ro WHERE ro.id = oi.order_id AND ro.type = :rtype2)' : '' );
 		}
 
+		/**
+		 * Whether a table exists. Needs no Growfund, which is not active yet when
+		 * the migration screen is first shown.
+		 *
+		 * @param string $table Table without prefix.
+		 */
+		protected static function has_table( $table ) {
+			global $wpdb;
+			static $known = array();
+			if ( ! isset( $known[ $table ] ) ) {
+				$name            = $wpdb->prefix . $table;
+				$known[ $table ] = $name === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $name ) ) );
+			}
+			return $known[ $table ];
+		}
+
+		/**
+		 * Refunds also carry the product in their line items. They are not
+		 * contributions: leaving them out keeps a refund made after the
+		 * migration from counting as new data to bring over.
+		 */
 		protected static function order_bindings() {
-			return array(
-				'pkey'  => '_product_id',
-				'tt'    => self::crowdfunding_tt(),
-				'itype' => 'line_item',
+			$bindings = array(
+				'pkey'   => '_product_id',
+				'tt'     => self::crowdfunding_tt(),
+				'itype'  => 'line_item',
+				'rtype1' => 'shop_order_refund',
 			);
+			if ( self::has_table( 'wc_orders' ) ) {
+				$bindings['rtype2'] = 'shop_order_refund';
+			}
+			return $bindings;
 		}
 
 		/**
@@ -180,28 +208,45 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Source' ) ) {
 		 * @return array{orders: int, amount: float}
 		 */
 		public static function processing_orders( $hpos ) {
-			$status = $hpos
-				? Db::table( 'wc_orders' ) . ' o ON o.id = oi.order_id AND o.status = :status'
-				: Db::table( 'posts' ) . ' o ON o.ID = oi.order_id AND o.post_status = :status';
-			$rows   = Db::select(
-				'SELECT COUNT(DISTINCT oi.order_id) AS orders, COALESCE(SUM(CAST(lt.meta_value AS DECIMAL(20,6))), 0) AS amount FROM ' . Db::table( 'woocommerce_order_items' ) . ' oi
-				INNER JOIN ' . Db::table( 'woocommerce_order_itemmeta' ) . ' im ON im.order_item_id = oi.order_item_id AND im.meta_key = :pkey
-				INNER JOIN ' . Db::table( 'term_relationships' ) . ' tr ON tr.object_id = CAST(im.meta_value AS UNSIGNED) AND tr.term_taxonomy_id = :tt
-				INNER JOIN ' . $status . '
-				LEFT JOIN ' . Db::table( 'woocommerce_order_itemmeta' ) . ' lt ON lt.order_item_id = oi.order_item_id AND lt.meta_key = :ltkey
-				WHERE oi.order_item_type = :itype',
-				array_merge(
-					self::order_bindings(),
-					array(
-						'status' => 'wc-processing',
-						'ltkey'  => '_line_total',
-					)
+			global $wpdb;
+			$none = array(
+				'orders' => 0,
+				'amount' => 0.0,
+			);
+			// Plain $wpdb: the migration screen runs before Growfund is active.
+			$tt = (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT tt.term_taxonomy_id FROM {$wpdb->term_taxonomy} tt INNER JOIN {$wpdb->terms} t ON t.term_id = tt.term_id WHERE tt.taxonomy = %s AND t.slug = %s LIMIT 1",
+					'product_type',
+					'crowdfunding'
 				)
 			);
-			return array(
-				'orders' => $rows ? (int) $rows[0]->orders : 0,
-				'amount' => $rows ? (float) $rows[0]->amount : 0.0,
+			if ( ! $tt ) {
+				return $none;
+			}
+			$p      = $wpdb->prefix;
+			$status = $hpos
+				? "{$p}wc_orders o ON o.id = oi.order_id AND o.status = %s"
+				: "{$wpdb->posts} o ON o.ID = oi.order_id AND o.post_status = %s";
+			$row    = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT COUNT(DISTINCT oi.order_id) AS orders, COALESCE(SUM(CAST(lt.meta_value AS DECIMAL(20,6))), 0) AS amount FROM {$p}woocommerce_order_items oi
+					INNER JOIN {$p}woocommerce_order_itemmeta im ON im.order_item_id = oi.order_item_id AND im.meta_key = %s
+					INNER JOIN {$wpdb->term_relationships} tr ON tr.object_id = CAST(im.meta_value AS UNSIGNED) AND tr.term_taxonomy_id = %d
+					INNER JOIN {$status}
+					LEFT JOIN {$p}woocommerce_order_itemmeta lt ON lt.order_item_id = oi.order_item_id AND lt.meta_key = %s
+					WHERE oi.order_item_type = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names only.
+					'_product_id',
+					$tt,
+					'wc-processing',
+					'_line_total',
+					'line_item'
+				)
 			);
+			return $row ? array(
+				'orders' => (int) $row->orders,
+				'amount' => (float) $row->amount,
+			) : $none;
 		}
 
 		/* ---------- Comments ---------- */

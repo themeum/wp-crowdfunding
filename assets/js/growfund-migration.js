@@ -28,7 +28,7 @@ jQuery(function ($) {
 	var scopes = { migration: $root, removal: $removalRoot, sync: $syncRoot };
 
 	var i18n = config.i18n;
-	var loops = { migration: false, removal: false, sync: false };
+	var loops = { migration: false, removal: false, sync: false, rollback: false };
 	var BUSY_DELAY = 3000;
 	var ERROR_DELAY = 5000;
 	var MAX_ERRORS_IN_A_ROW = 5;
@@ -120,12 +120,12 @@ jQuery(function ($) {
 	// The button whose request is in flight, and per job the button that
 	// started the batch loop; both show a spinner.
 	var requestButton = null;
-	var loopButton = { migration: null, removal: null, sync: null };
+	var loopButton = { migration: null, removal: null, sync: null, rollback: null };
 	// Loop started without a click (e.g. reopening the page mid-run).
-	var loopFallback = { migration: 'resume', removal: 'removal-start', sync: 'sync-resume' };
+	var loopFallback = { migration: 'resume', removal: 'removal-start', sync: 'sync-resume', rollback: 'rollback-start' };
 
 	function isBusy() {
-		return pending > 0 || loops.migration || loops.removal || loops.sync;
+		return pending > 0 || loops.migration || loops.removal || loops.sync || loops.rollback;
 	}
 
 	function applyBusy() {
@@ -546,6 +546,113 @@ jQuery(function ($) {
 		});
 	});
 
+	/* ---------- Going back ---------- */
+
+	var $rollback = $removalRoot.find('[data-role="rollback"]');
+	var $rollbackDone = $removalRoot.find('[data-role="rollback-done"]');
+	scopes.rollback = $rollback;
+
+	function renderRollback(state) {
+		if (!state || !$rollback.length) {
+			return;
+		}
+		var running = state.status === 'running';
+		var finished = state.status === 'done';
+		var blocked = !running && !finished && !state.available && !!state.blocker;
+
+		show($rollback, !finished && !$removalRoot.find('[data-role="removal-done"]').is(':visible'));
+		show($rollbackDone, finished);
+		show($rollbackDone.find('[data-role="rollback-pro"]'), finished && !!state.pro);
+		if (state.home) {
+			$rollbackDone.find('[data-role="rollback-home"]').attr('href', state.home);
+		}
+		if (finished) {
+			show($removalRoot.find('[data-role="check"], [data-role="removal"], [data-role="sync"], [data-role="removal-done"]'), false);
+			return;
+		}
+		show($rollback.find('[data-role="rollback-blocked"]'), blocked);
+		$rollback.find('[data-role="rollback-blocked"] p').text(state.blocker || '');
+		renderSteps($rollback.find('[data-role="rollback-steps"]'), running ? state.steps : [], i18n.removed);
+		show($rollback.find('[data-action="rollback-start"]'), state.available || running);
+
+		if (running && !loops.rollback) {
+			rollbackLoop();
+		}
+	}
+
+	function rollbackLoop() {
+		var errorsInARow = 0;
+		setLoop('rollback', true);
+
+		function stop() {
+			setLoop('rollback', false);
+		}
+
+		function next() {
+			post('wpcf_gf_rollback_batch')
+				.done(function (response) {
+					errorsInARow = 0;
+					var data = response && response.data ? response.data : {};
+					if (!response.success) {
+						stop();
+						feedback('removal', data.message || i18n.requestFailed, 'error');
+						renderRollback(data.state);
+						return;
+					}
+					renderRollback(data.state);
+					if (data.busy) {
+						setTimeout(next, BUSY_DELAY);
+						return;
+					}
+					if (data.state && data.state.status === 'running') {
+						setTimeout(next, 0);
+						return;
+					}
+					stop();
+					feedback('removal', '', '');
+				})
+				.fail(function () {
+					errorsInARow++;
+					if (errorsInARow >= MAX_ERRORS_IN_A_ROW) {
+						stop();
+						feedback('removal', i18n.requestFailed, 'error');
+						return;
+					}
+					setTimeout(next, ERROR_DELAY);
+				});
+		}
+
+		next();
+	}
+
+	function refreshRollback() {
+		if (!$rollback.length) {
+			return;
+		}
+		post('wpcf_gf_rollback_status').done(function (r) {
+			if (r && r.success) {
+				renderRollback(r.data.state);
+			}
+		});
+	}
+
+	$removalRoot.on('click', '[data-action="rollback-start"]', function (e) {
+		e.preventDefault();
+		if (!window.confirm(i18n.confirmRollback)) {
+			return;
+		}
+		var $btn = $(this);
+		feedback('removal', '', '');
+		track(post('wpcf_gf_rollback_start'), $btn).done(function (response) {
+			if (response && response.success) {
+				renderRollback(response.data.state);
+			} else if (response && response.data) {
+				feedback('removal', response.data.message || i18n.requestFailed, 'error');
+				renderRollback(response.data.state);
+			}
+		});
+	});
+
 	// Keep Enter in the confirmation field from submitting the settings form.
 	$roots.on('keydown', 'input', function (e) {
 		if (e.key === 'Enter') {
@@ -556,4 +663,5 @@ jQuery(function ($) {
 	// The settings tab loads its state right away; the modal loads it when opened.
 	refreshSync();
 	refreshRemoval();
+	refreshRollback();
 });

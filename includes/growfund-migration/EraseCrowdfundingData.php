@@ -129,6 +129,8 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\EraseCrowdfundingData' ) ) {
 					/* translators: %d: number of contributions */
 					'confirmModeSwitch' => __( 'Growfund already has %d contributions in the other mode. They will be hidden while Growfund is in the selected mode. Continue?', 'wp-crowdfunding' ),
 					'confirmRemoval'    => __( 'This permanently deletes the original WP Crowdfunding data. It cannot be undone. Continue?', 'wp-crowdfunding' ),
+					'confirmRollback'   => __( 'Go back to WP Crowdfunding? The copies the migration made in Growfund are removed. Your original data is not touched.', 'wp-crowdfunding' ),
+					'rolledBack'        => __( 'Done. WP Crowdfunding is back.', 'wp-crowdfunding' ),
 					'confirmDeactivate' => __( 'Deactivate WP Crowdfunding (and WP Crowdfunding Pro)?', 'wp-crowdfunding' ),
 					'requestFailed'     => __( 'The request failed. Check your connection; the run resumes from where it stopped.', 'wp-crowdfunding' ),
 					'retrying'          => __( 'Another batch is still running. Waiting…', 'wp-crowdfunding' ),

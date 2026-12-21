@@ -29,6 +29,9 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration_Controller' ) ) {
 				'wp_ajax_wpcf_gf_removal_start'          => 'removal_start',
 				'wp_ajax_wpcf_gf_removal_batch'          => 'removal_batch',
 				'wp_ajax_wpcf_gf_deactivate_crowdfunding' => 'deactivate_crowdfunding',
+				'wp_ajax_wpcf_gf_rollback_status'        => 'rollback_status',
+				'wp_ajax_wpcf_gf_rollback_start'         => 'rollback_start',
+				'wp_ajax_wpcf_gf_rollback_batch'         => 'rollback_batch',
 			);
 			foreach ( $actions as $action => $method ) {
 				add_action( $action, array( $this, $method ) );
@@ -153,6 +156,26 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration_Controller' ) ) {
 			$this->authorize();
 			$removal = new Removal();
 			$this->respond( $removal->run_batch(), array( $removal, 'status' ) );
+		}
+
+		/* ---------- Going back ---------- */
+
+		public function rollback_status() {
+			$this->authorize();
+			$rollback = new Rollback();
+			$this->respond( array(), array( $rollback, 'status' ) );
+		}
+
+		public function rollback_start() {
+			$this->authorize();
+			$rollback = new Rollback();
+			$this->respond( $rollback->start(), array( $rollback, 'status' ) );
+		}
+
+		public function rollback_batch() {
+			$this->authorize();
+			$rollback = new Rollback();
+			$this->respond( $rollback->run_batch(), array( $rollback, 'status' ) );
 		}
 
 		public function deactivate_crowdfunding() {

@@ -32,7 +32,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Loader' ) ) {
 			$dir = __DIR__ . '/';
 
 			// Always: cheap classes the admin notice, settings tab and mode lock use.
-			foreach ( array( 'Growfund.php', 'Mode_Lock.php', 'Migration.php', 'Removal.php', 'Environment.php', 'Source.php', 'Hidden_Originals.php', 'Migration_Controller.php', 'EraseCrowdfundingData.php' ) as $file ) {
+			foreach ( array( 'Growfund.php', 'Mode_Lock.php', 'Migration.php', 'Removal.php', 'Rollback.php', 'Environment.php', 'Source.php', 'Hidden_Originals.php', 'Migration_Controller.php', 'EraseCrowdfundingData.php' ) as $file ) {
 				require_once $dir . $file;
 			}
 

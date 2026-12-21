@@ -31,15 +31,15 @@ $checks = array(
 );
 ?>
 <div class="wrap gfh">
-	<h1 class="gfh__title"><?php esc_html_e( 'Delete old data', 'wp-crowdfunding' ); ?></h1>
-	<p class="gfh__lead"><?php esc_html_e( 'Tidy up after the move to Growfund. Nothing is deleted until you choose to, and there is no hurry.', 'wp-crowdfunding' ); ?></p>
+	<h1 class="gfh__title"><?php esc_html_e( 'After the migration', 'wp-crowdfunding' ); ?></h1>
+	<p class="gfh__lead"><?php esc_html_e( 'Look around in Growfund first. Happy with it? Delete the old data. Not happy? Roll back. Nothing changes until you choose.', 'wp-crowdfunding' ); ?></p>
 	<hr class="wp-header-end" />
 
 	<div id="wpcf-gf-removal" class="wpcf-gf-migration">
 		<div class="wpcf-gf-feedback notice inline" role="status" aria-live="polite" hidden><p></p></div>
 
 		<?php if ( ! $removed ) : ?>
-			<section class="gfh__card" aria-labelledby="gfh-check">
+			<section class="gfh__card" aria-labelledby="gfh-check" data-role="check">
 				<h2 id="gfh-check"><?php echo (int) $step++; ?>. <?php esc_html_e( 'Check Growfund first', 'wp-crowdfunding' ); ?></h2>
 				<p class="gfh__muted"><?php esc_html_e( 'Open each of these and make sure it looks as you expect.', 'wp-crowdfunding' ); ?></p>
 				<p class="gfh__links">
@@ -67,8 +67,12 @@ $checks = array(
 		</section>
 		<?php endif; ?>
 
-		<section class="gfh__card gfh__card--danger" aria-labelledby="wpcf-gf-remove-title" data-role="removal" <?php echo $removed ? 'hidden' : ''; ?>>
-			<h2 id="wpcf-gf-remove-title"><?php echo (int) $step; ?>. <?php esc_html_e( 'Delete the old data', 'wp-crowdfunding' ); ?></h2>
+		<div class="gfh__decide">
+		<h2 class="gfh__choose"><?php echo (int) $step; ?>. <?php esc_html_e( 'Choose what happens next', 'wp-crowdfunding' ); ?></h2>
+		<div class="gfh__choices">
+		<section class="gfh__card gfh__card--danger gfh__choice" aria-labelledby="wpcf-gf-remove-title" data-role="removal" <?php echo $removed ? 'hidden' : ''; ?>>
+			<span class="gfh__tag gfh__tag--keep"><?php esc_html_e( 'Keep Growfund', 'wp-crowdfunding' ); ?></span>
+			<h2 id="wpcf-gf-remove-title"><?php esc_html_e( 'Delete the old data', 'wp-crowdfunding' ); ?></h2>
 			<p class="gfh__muted"><?php esc_html_e( 'This is permanent. Back up your site first.', 'wp-crowdfunding' ); ?></p>
 
 			<ul class="gfh__tiles">
@@ -126,6 +130,12 @@ $checks = array(
 			</p>
 			<div class="wpcf-gf-errors" data-role="removal-errors" hidden><ul></ul></div>
 		</section>
+
+		<?php include __DIR__ . '/growfund-rollback-card.php'; ?>
+		</div>
+		</div>
+
+		<?php include __DIR__ . '/growfund-rollback-done.php'; ?>
 
 		<section class="gfh__card" data-role="removal-done" <?php echo $removed ? '' : 'hidden'; ?>>
 			<h2><?php esc_html_e( 'All tidy', 'wp-crowdfunding' ); ?></h2>

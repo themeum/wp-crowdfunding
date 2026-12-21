@@ -1,5 +1,5 @@
 /* Growfund → Housekeeping */
-.gfh{max-width:760px}
+.gfh{max-width:1040px}
 .gfh__title{font-size:22px!important;font-weight:600;color:#101828}
 .gfh__lead{margin:4px 0 20px;font-size:14px;color:#667085}
 .gfh .wpcf-gf-migration{max-width:none;margin:0}
@@ -31,5 +31,16 @@
 .gfh .button.gfh__delete:hover{background:#912018;color:#fff}
 .gfh .button.gfh__delete:disabled{background:#f2f4f7!important;border-color:#e4e7ec!important;color:#98a2b3!important}
 .gfh .button-primary{background:#2a7449;border-color:#2a7449}
-@media (max-width:782px){.gfh__tiles{grid-template-columns:repeat(2,1fr)}.gfh__columns{grid-template-columns:1fr}}
+.gfh__decide:not(:has(.gfh__choice:not([hidden]))){display:none}
+.gfh__choose{margin:24px 0 12px;font-size:15px;color:#101828}
+.gfh__choices{display:grid;grid-template-columns:3fr 2fr;gap:16px;align-items:stretch}
+.gfh__choices .gfh__card{margin:0;display:flex;flex-direction:column}
+.gfh__choices .gfh__card .wpcf-gf-actions{margin-top:auto;padding-top:8px}
+.gfh__tag{align-self:flex-start;margin:0 0 8px;padding:2px 10px;border-radius:999px;background:#f2f4f7;color:#475467;font-size:12px;font-weight:600}
+.gfh__tag--keep{background:#e8f3ec;color:#2a7449}
+.gfh__facts{margin:0 0 14px 16px;list-style:disc;font-size:13px;line-height:20px;color:#475467}
+.gfh__choices .gfh__tiles{grid-template-columns:repeat(2,1fr)}
+.gfh .button.gfh__rollback,.gfh [data-action=rollback-start]{min-height:38px;padding:0 16px;border-radius:8px;border-color:#2a7449;color:#2a7449;background:#fff}
+.gfh [data-action=rollback-start]:hover{background:#e8f3ec;color:#2a7449;border-color:#2a7449}
+@media (max-width:782px){.gfh__choices{grid-template-columns:1fr}.gfh__tiles{grid-template-columns:repeat(2,1fr)}.gfh__columns{grid-template-columns:1fr}}
 

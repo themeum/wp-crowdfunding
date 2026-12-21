@@ -126,6 +126,9 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration' ) ) {
 		 * @return true|\WP_Error
 		 */
 		public function start( $mode ) {
+			if ( Rollback::is_running() ) {
+				return new \WP_Error( 'rolling_back', __( 'The migration is being rolled back. Let that finish first.', 'wp-crowdfunding' ) );
+			}
 			if ( ! in_array( $mode, array( 'donation', 'pledge' ), true ) ) {
 				return new \WP_Error( 'invalid_mode', __( 'Choose donation or reward (pledge) mode.', 'wp-crowdfunding' ) );
 			}
@@ -192,6 +195,9 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration' ) ) {
 		 * @return true|\WP_Error
 		 */
 		public function resume() {
+			if ( Rollback::is_running() ) {
+				return new \WP_Error( 'rolling_back', __( 'The migration is being rolled back. Let that finish first.', 'wp-crowdfunding' ) );
+			}
 			if ( ! Environment::can_start() ) {
 				return new \WP_Error( 'preflight', __( 'Resolve the failed checks before resuming.', 'wp-crowdfunding' ) );
 			}
@@ -232,6 +238,9 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration' ) ) {
 		 * @return array|\WP_Error
 		 */
 		public function retry_failed() {
+			if ( Rollback::is_running() ) {
+				return new \WP_Error( 'rolling_back', __( 'The migration is being rolled back. Let that finish first.', 'wp-crowdfunding' ) );
+			}
 			if ( ! $this->job->load() || $this->job->is( Job_Store::STATUS_RUNNING ) || 0 === $this->job->failed_count() ) {
 				return new \WP_Error( 'nothing_to_retry', __( 'There are no failed records to retry.', 'wp-crowdfunding' ) );
 			}
@@ -334,6 +343,9 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration' ) ) {
 		 * @return true|\WP_Error
 		 */
 		public function sync() {
+			if ( Rollback::is_running() ) {
+				return new \WP_Error( 'rolling_back', __( 'The migration is being rolled back. Let that finish first.', 'wp-crowdfunding' ) );
+			}
 			if ( ! self::is_completed() ) {
 				return new \WP_Error( 'not_completed', __( 'The migration has not completed yet.', 'wp-crowdfunding' ) );
 			}
