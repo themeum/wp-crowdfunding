@@ -38,7 +38,7 @@ class WPCF_Social_Share {
 	}
 
 	public function social_share_enqueue_frontend_script() {
-		wp_enqueue_script( 'wpcf-social-share-front', WPCF_DIR_URL . 'assets/js/SocialShare.js', array( 'jquery' ), WPCF_VERSION, true );
+		wp_enqueue_script( 'wpcf-social-share-front', WPCF_DIR_URL . 'assets/js/SocialShare.js', array( 'jquery' ), wpcf_asset_version( 'assets/js/SocialShare.js' ), true );
 	}
 
 	/**

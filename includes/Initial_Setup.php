@@ -17,7 +17,20 @@ if ( ! class_exists( 'Initial_Setup' ) ) {
 			add_filter( 'woocommerce_locate_template', array( $this, 'wpcf_woocommerce_locate_template' ), 10, 3 );
 			add_action( 'wp_crowdfunding_deactivate', array( $this, 'deactivate' ) );
 		}
+		/**
+		 * Whether the original data was removed after migrating to Growfund.
+		 * Defaults are then no longer recreated on every admin request.
+		 *
+		 * @return bool
+		 */
+		protected function is_data_removed() {
+			return (bool) get_option( 'wpcf_growfund_removal_completed_at' );
+		}
+
 		function capability_add() {
+			if ( $this->is_data_removed() ) {
+				return;
+			}
 			add_role(
 				'campaign_creator',
 				'Campaign Creator',
@@ -54,6 +67,9 @@ if ( ! class_exists( 'Initial_Setup' ) ) {
 		}
 
 		public function initial_compatibility_check() {
+			if ( $this->is_data_removed() ) {
+				return;
+			}
 			if ( version_compare( WPCF_VERSION, '2.0.5', '>' ) ) {
 				$option_check = get_option( 'wpcf_show_description' );
 				if ( $option_check != 'true' && $option_check != 'false' ) {
