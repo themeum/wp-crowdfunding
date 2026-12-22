@@ -8,8 +8,17 @@ class Admin_Menu {
     public function __construct() {
         add_action('wp_enqueue_scripts', array($this, 'style_custom_css' ), 20 );
         add_action('admin_menu',   array($this, 'register_menu_page' ));
+        add_action('admin_head',   array($this, 'menu_label_style' ));
         add_action('admin_init',   array($this, 'save_menu_settings' ));
         add_action('admin_init',   array($this, 'add_default_options' ), 5 );
+    }
+
+    /**
+     * "WP Crowdfunding" is longer than the old "Crowdfunding" label and wrapped onto
+     * two lines in the narrow admin sidebar. Keep it on one line.
+     */
+    public function menu_label_style() {
+        echo '<style>#adminmenu .toplevel_page_wpcf-crowdfunding .wp-menu-name{white-space:nowrap;letter-spacing:-.01em;padding-right:4px}#adminmenu .toplevel_page_wpcf-crowdfunding .wp-menu-image img{opacity:1;width:20px;height:20px;padding:7px 0 0;box-sizing:content-box}</style>';
     }
 
     /**
@@ -156,12 +165,12 @@ class Admin_Menu {
      */
     public function register_menu_page(){
         add_menu_page( 
-            'Crowdfunding',
-            'Crowdfunding',
+            'WP Crowdfunding',
+            'WP Crowdfunding',
             'manage_options',
             'wpcf-crowdfunding',
             '',
-            'dashicons-admin-multisite', 
+            WPCF_DIR_URL . 'assets/images/menu-icon.svg',
             null 
         );
 
@@ -262,13 +271,23 @@ class Admin_Menu {
             }else{
                 include_once $default_file;
             }
-            wp_nonce_field( 'wpneo_settings_page_action', 'wpneo_settings_page_nonce_field' );
-            submit_button( null, 'primary', 'wpneo_admin_settings_submit_btn' );
-            ?>
-            <a href="javascript:;" class="button wpneo-crowdfunding-reset-btn"> 
-                <i class="dashicons dashicons-image-rotate"></i> 
-                <?php esc_html_e('Reset Settings', 'wp-crowdfunding'); ?>
-            </a>
+
+            /**
+             * Whether the tab gets the Save and Reset Settings buttons. Tabs with
+             * their own actions (e.g. Erase data after migration) return false.
+             *
+             * @param bool   $show        Default true.
+             * @param string $current_tab Current tab slug.
+             */
+            if ( apply_filters( 'wpcf_settings_tab_has_form_actions', true, $current_page ) ) :
+                wp_nonce_field( 'wpneo_settings_page_action', 'wpneo_settings_page_nonce_field' );
+                submit_button( null, 'primary', 'wpneo_admin_settings_submit_btn' );
+                ?>
+                <a href="javascript:;" class="button wpneo-crowdfunding-reset-btn">
+                    <i class="dashicons dashicons-image-rotate"></i>
+                    <?php esc_html_e('Reset Settings', 'wp-crowdfunding'); ?>
+                </a>
+            <?php endif; ?>
         </form>
         <?php
     }
