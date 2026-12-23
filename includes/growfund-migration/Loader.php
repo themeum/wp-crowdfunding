@@ -95,7 +95,9 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Loader' ) ) {
 			Mode_Lock::register();
 
 			// A migrated order is listed once: the original stays out of WooCommerce's lists until it is deleted.
-			Hidden_Originals::register();
+			if ( Growfund::is_loaded() ) {
+				Hidden_Originals::register();
+			}
 
 			if ( is_admin() ) {
 				new Migration_Controller();

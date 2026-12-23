@@ -304,6 +304,11 @@ jQuery(function ($) {
 		var removed = !!state.completed;
 		show($syncRoot, !removed);
 		show($section, !removed);
+		// Rollback is no longer possible once the originals are gone.
+		// Only hide here: renderRollback owns showing the card.
+		if (removed) {
+			show($removalRoot.find('[data-role="rollback"], [data-role="check"]'), false);
+		}
 		show($removalRoot.find('[data-role="removal-done"]'), removed);
 		updateRemovalButton();
 
