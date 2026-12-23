@@ -84,7 +84,7 @@ if ( ! class_exists( '\WPCF\Growfund_Migration\Migration_Controller' ) ) {
 				}
 			}
 
-			if ( ! is_plugin_active( Growfund::PLUGIN ) ) {
+			if ( ! Growfund::is_active() ) {
 				if ( ! current_user_can( 'activate_plugins' ) || ! \WPCF\MigrateIntoGrowfund::activate_growfund_plugin() ) {
 					wp_send_json_error( array( 'message' => __( 'Growfund could not be activated. Activate it from the Plugins page, then try again.', 'wp-crowdfunding' ) ) );
 				}
