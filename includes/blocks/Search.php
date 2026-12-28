@@ -63,10 +63,11 @@ class Search {
 		$html .= '<div class="wpcf-form-field ' . esc_attr( $formSize ) . ' ' . esc_attr( $formAlign ) . '">';
 		$html .= '<form role="search" method="get" action="' . esc_url( home_url( '/' ) ) . '">';
 
+		// Block output is scanned for shortcodes later, so a visitor's brackets must not stay brackets.
 		$search_val = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display parameter; no state change.
 
 		$html .= '<input type="search" class="search-field" placeholder="' . __( 'Search', 'wp-crowdfunding' ) . '" 
-                value="' . esc_attr( $search_val ) . '" name="s" style="font-size: ' . esc_attr( $SearchfontSize ) . 'px;">';
+                value="' . str_replace( array( '[', ']' ), array( '&#91;', '&#93;' ), esc_attr( $search_val ) ) . '" name="s" style="font-size: ' . esc_attr( $SearchfontSize ) . 'px;">';
 		$html .= '<input type="hidden" name="post_type" value="product">';
 		$html .= '<input type="hidden" name="product_type" value="croudfunding">';
 		$html .= '<button type="submit" style="background: ' . esc_attr( $bgColor ) . '; color: ' . esc_attr( $titleColor ) . '; font-size: ' . esc_attr( $fontSize ) . 'px; font-weight: ' . esc_attr( $fontWeight ) . '">' . __( 'Search', 'wp-crowdfunding' ) . '</button>';
